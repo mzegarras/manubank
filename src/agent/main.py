@@ -40,12 +40,13 @@ def main() -> None:
     config = cargar_config()
     mensaje = " ".join(sys.argv[1:]) or "Hola, ¿me muestras mis cuentas?"
 
-    # El endpoint del Gateway (en dev resuelve al MCP de Cuentas por streamable-http).
+    # El endpoint del gateway (agentgateway). El agente nunca apunta al MCP directamente.
     url_mcp = os.getenv("MANUBANK_MCP_GATEWAY_URL", config.mcp_gateway_url).rstrip("/")
     if not url_mcp.endswith("/mcp"):
         url_mcp = f"{url_mcp}/mcp"
 
-    cliente_mcp = McpCuentasHttp(url_mcp)
+    # Credencial de aplicación agente→gateway (frontera de confianza, FR-011).
+    cliente_mcp = McpCuentasHttp(url_mcp, app_token=config.gateway_app_token)
     agente = construir_agente(cliente_mcp=cliente_mcp, jwt_usuario=_jwt_demo(), config=config)
 
     resultado = agente.invoke({"messages": [("user", mensaje)]})

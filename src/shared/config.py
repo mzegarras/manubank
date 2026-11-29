@@ -13,6 +13,9 @@ class Config:
     # Integraciones
     mcp_gateway_url: str
     core_cuentas_url: str
+    # Credencial de aplicación que el agente presenta al gateway (frontera de confianza,
+    # FR-011). Distinta e independiente del JWT de usuario. Secreto: por entorno, no en código.
+    gateway_app_token: str | None
     # Seguridad del JWT de usuario
     jwt_secret: str | None
     jwt_algoritmo: str
@@ -29,8 +32,10 @@ def cargar_config() -> Config:
     return Config(
         # Por defecto el modelo más capaz de Claude (configurable por entorno).
         modelo_claude=os.getenv("MANUBANK_MODELO_CLAUDE", "claude-opus-4-8"),
-        mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:8080"),
+        # El agente apunta al gateway (no al MCP directamente): http://agentgateway:3000/mcp.
+        mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:3000/mcp"),
         core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9000"),
+        gateway_app_token=os.getenv("MANUBANK_GATEWAY_APP_TOKEN"),
         jwt_secret=os.getenv("MANUBANK_JWT_SECRET"),
         jwt_algoritmo=os.getenv("MANUBANK_JWT_ALG", "HS256"),
         core_fake=os.getenv("MANUBANK_CORE_FAKE", "true").lower() in ("1", "true", "yes"),

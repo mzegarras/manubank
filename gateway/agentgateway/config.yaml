@@ -1,0 +1,34 @@
+# agentgateway — frontera de confianza del agente ManuBank (Principio IV, feature 002).
+#
+# Proxy MCP: recibe MCP del agente en :3000, exige credencial de aplicación (apiKey, mode
+# strict) y lo reenvía por streamable-http al MCP de Cuentas por la red interna.
+#
+# Qué se publica: SOLO la capacidad de cuentas (un único target). Qué NO: el core bancario y
+# el servicio de tokenización (ni son targets ni comparten la red de borde) — FR-005 / INV-G4.
+#
+# Secretos: la clave de apiKey viene por entorno ($MANUBANK_GATEWAY_API_KEY), NUNCA inline real.
+#
+# ⚠️ SEC-002 (ver WARNING.MD): el tramo gateway→MCP no lleva token de aplicación; se apoya en
+#    aislamiento de red. Aceptada (temporal), solo entorno de prueba.
+# yaml-language-server: $schema=https://agentgateway.dev/schema/config
+mcp:
+  port: 3000
+  policies:
+    # Autenticación de borde (agente→gateway): una credencial válida DEBE estar presente.
+    apiKey:
+      mode: strict
+      keys:
+        - key: "$MANUBANK_GATEWAY_API_KEY"
+    cors:
+      allowOrigins:
+        - "*"
+      allowHeaders:
+        - "*"
+      exposeHeaders:
+        - "Mcp-Session-Id"
+  # Un único target: el MCP de Cuentas, alcanzable solo por la red interna de Docker.
+  targets:
+    - name: mcp-cuentas
+      mcp:
+        # Sin barra final a propósito: este MCP server sirve en /mcp y /mcp/ responde 307.
+        host: http://mcp-cuentas:8000/mcp

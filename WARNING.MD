@@ -61,6 +61,40 @@ limpio cuando se cierre SEC-001.
 
 ---
 
+## SEC-002 — Tramo gateway→MCP sin token de aplicación (defensa por aislamiento de red)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-11-29
+- **Feature / módulo**: `002-gateway-agentgateway`
+- **Principio incumplido**: IV — MCP Gateway como Frontera de Confianza (parcial: "la comunicación
+  entre componentes MUST autenticarse con token de aplicación **y** JWT de usuario").
+
+**Descripción**: Por la decisión de diseño tomada en `/speckit-clarify` (opción A: autenticación
+de borde), el agente presenta una **credencial de aplicación** al gateway (tramo agente→gateway,
+cumplido), pero el tramo **gateway→MCP de Cuentas** NO lleva token de aplicación: se apoya en el
+**aislamiento de red** (el MCP vive en una red interna sin puerto de host, alcanzable solo por el
+gateway — ver spec FR-006). El JWT de usuario sí cruza intacto en ambos tramos.
+
+**Impacto**: Si un atacante lograse colocar una carga de trabajo dentro de la red interna
+(`manubank-interna`), podría invocar el MCP de Cuentas sin presentar token de aplicación (seguiría
+necesitando un JWT de usuario válido, por lo que la pertenencia se mantiene). El radio de impacto
+queda acotado por el aislamiento de red y por la autenticación de borde en el gateway.
+
+**Condición de uso**: Aceptable en esta iteración y en entorno de prueba, donde el borde ya exige
+credencial de aplicación y el interior está aislado por red. No apto para producción multi-tenant
+sin cerrar la brecha.
+
+**Remediación comprometida**: Añadir autenticación mutua en el tramo gateway→MCP (mTLS o token de
+aplicación propio del gateway hacia el MCP) en un módulo posterior, de modo que ambos tramos
+cumplan el Principio IV al pie de la letra.
+
+**Detección / verificación**: Escenario E4 de `specs/002-gateway-agentgateway/quickstart.md`
+documenta la brecha; tras remediar, una invocación directa al MCP desde la red interna sin token
+de aplicación debe ser rechazada.
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 

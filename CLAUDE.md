@@ -116,3 +116,11 @@ fuente canónica de restricciones de campos; `contracts/*.md` definen invariante
   `tests/conftest.py`) y un emisor de JWT de prueba; no requieren Claude ni red. `MANUBANK_CORE_FAKE`
   por defecto es `true`.
 - Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `README.md`.
+
+## Spec-kit
+
+- Antes de ejecutar el flujo de `/speckit.specify`, SIEMPRE ejecuta primero el hook `before_specify` (skill `speckit-git-feature`) para crear la rama de la feature, y espera su resultado antes de crear la spec.
+- Tras completar `/speckit.specify`, verifica con `git branch --show-current` que estamos en la rama `NNN-nombre-feature` y no en `main`. Si no es así, avísame antes de continuar. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Planificada`.
+- Al ejecutar /speckit-plan, SIEMPRE incluye en el `plan.md`, como último paso de la fase final, un paso de mantenimiento:
+"Actualizar `CLAUDE.md` con las decisiones de diseño y convenciones nuevas de esta feature, una línea por decisión, con referencia a la spec (p. ej. ‘[003] ...’). No incluyas entradas por incluir, asegúrate siempre de que es información transversal y relevante para el proyecto que puedan aprovechar futuras features."
+Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Implementando`.
