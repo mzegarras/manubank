@@ -1,0 +1,56 @@
+# ManuBank — orquestación de módulos (raíz del proyecto).
+# Cada módulo tiene su Dockerfile en src/<modulo>/docker/; el build context es la raíz
+# porque los módulos comparten src/shared y pyproject.toml.
+#
+# Módulo 1: consulta de cuentas → servicios `mcp-cuentas` y `agent`.
+#
+# ⚠️ SEC-001 (ver WARNING.MD): MANUBANK_CORE_FAKE=true (datos de prueba, en claro).
+#    No usar con datos reales mientras SEC-001 esté abierta.
+
+services:
+  # MCP de Cuentas: publica consultar_cuentas por streamable-http. En producción NO se
+  # expone al agente directamente, sino a través del MCP Gateway (Principio IV).
+  mcp-cuentas:
+    build:
+      context: .
+      dockerfile: src/mcp_cuentas/docker/Dockerfile
+    environment:
+      MANUBANK_MCP_TRANSPORT: streamable-http
+      MANUBANK_MCP_HOST: 0.0.0.0
+      MANUBANK_MCP_PORT: "8000"
+      MANUBANK_CORE_FAKE: "true"
+      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+    ports:
+      - "8000:8000"   # expuesto solo para pruebas locales
+    networks:
+      - manubank
+
+  # Agente conversacional (LangChain + Claude). Lee ANTHROPIC_API_KEY de .env.
+  agent:
+    build:
+      context: .
+      dockerfile: src/agent/docker/Dockerfile
+    env_file:
+      - .env
+    environment:
+      # En dev esta URL resuelve al MCP de Cuentas; en producción apunta al MCP Gateway.
+      MANUBANK_MCP_GATEWAY_URL: http://mcp-cuentas:8000
+    depends_on:
+      - mcp-cuentas
+    networks:
+      - manubank
+
+  # --- MCP Gateway (frontera de confianza, Principio IV) ---
+  # Placeholder: en producción un MCP Gateway se interpone aquí y proxya a mcp-cuentas;
+  # el servicio de tokenización (interno) NUNCA se publica en él. Se añadirá como imagen
+  # propia cuando el módulo de Gateway se especifique.
+  # gateway:
+  #   build:
+  #     context: .
+  #     dockerfile: gateway/docker/Dockerfile
+  #   depends_on: [mcp-cuentas]
+  #   networks: [manubank]
+
+networks:
+  manubank:
+    driver: bridge

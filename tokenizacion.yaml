@@ -1,0 +1,538 @@
+openapi: 3.1.0
+info:
+  title: Servicio de Tokenización de Sesión
+  version: 0.4.0
+  description: |
+    Emite y resuelve referencias opacas y temporales para identificadores
+    sensibles (cliente, cuenta, tarjeta), de modo que los MCP no expongan
+    esos identificadores al contexto del LLM.
+
+    Cambios en 0.4.0
+    - Almacenamiento mínimo: el vault guarda solo la relación token -> valor
+      (más el índice de idempotencia). Se elimina la maquinaria de titular:
+      campo titular, schema Titular y el titular_token de resolución. La
+      pertenencia queda por completo en manos del MCP.
+
+    Cambios en 0.3.0
+    - Contexto de conversación firmado: el conversacionId ya no viaja en un
+      header aparte, sino como claim del JWT de usuario, junto con sub y azp.
+      La terna sub+azp+conversacionId queda ligada criptográficamente en un
+      solo artefacto, y se emite un JWT por conversación.
+
+    Cambios en 0.2.0
+    - Endpoints por recurso: cada recurso tiene su ruta de emisión y de
+      resolución, y cada operación exige un scope propio. La autorización
+      se decide por ruta y scope, sin inspeccionar el body.
+    - Vigencia por conversación: los tokens no tienen reloj individual.
+      Viven mientras viva la conversación y expiran todos juntos.
+
+    Reglas generales
+    - Un token es válido solo para el mismo usuario (sub), la misma app
+      agéntica (azp) y la misma conversación en que se emitió. Los tres
+      valores salen del JWT de usuario firmado.
+    - La terna (sub, azp, conversacionId) es la clave de partición de todo lo
+      que guarda el servicio: los tokens y el índice de idempotencia
+      (valor -> token) cuelgan de ella. El aislamiento es estructural, no se
+      compara nada al resolver. Dos agentes distintos, aun con el mismo
+      usuario y el mismo conversacionId, viven en particiones separadas: el
+      token que emite uno nunca es resoluble por el otro.
+    - La conversación termina por cierre explícito, por inactividad o por
+      tope absoluto de duración, lo que ocurra primero. Cada emisión o
+      resolución cuenta como actividad.
+    - El contexto de seguridad viaja en tokens firmados (JWT de usuario y
+      token de aplicación). Nunca se acepta en el body.
+    - Las operaciones en lote son atómicas: todos los ítems o ninguno.
+    - Servicio interno: accesible solo desde los MCP registrados, por red
+      privada. No se publica en el MCP Gateway.
+
+    Pertenencia (ownership)
+    - El servicio autoriza por scope (qué tipo de recurso puede tokenizar o
+      resolver un MCP), nunca por pertenencia: no comprueba que la cuenta,
+      tarjeta o cliente sea del usuario. Es un vault delgado, no un motor de
+      autorización de negocio, y no consulta el core.
+    - La pertenencia se garantiza fuera del servicio, en dos capas. Aguas
+      arriba, el MCP obtiene los datos de un API usando el JWT del usuario,
+      de modo que solo tokeniza lo que ya es del usuario. Aguas abajo, el
+      sistema que ejecuta la operación final revalida la pertenencia al usar
+      el valor resuelto.
+    - Almacenamiento mínimo: el servicio persiste únicamente la relación
+      token -> valor y el índice de idempotencia. No guarda titular, el campo
+      mostrar (se calcula al emitir y no se almacena) ni ningún otro atributo.
+
+    Scopes
+    | Scope                     | Permite                              |
+    |---------------------------|--------------------------------------|
+    | tokens:cliente:emitir     | POST /v1/clientes/tokens             |
+    | tokens:cliente:resolver   | POST /v1/clientes/tokens/resolve     |
+    | tokens:cuenta:emitir      | POST /v1/cuentas/tokens              |
+    | tokens:cuenta:resolver    | POST /v1/cuentas/tokens/resolve      |
+    | tokens:tarjeta:emitir     | POST /v1/tarjetas/tokens             |
+    | tokens:tarjeta:resolver   | POST /v1/tarjetas/tokens/resolve     |
+    | conversaciones:revocar    | DELETE /v1/conversations/{id}        |
+
+    Borrador para revisión. Los formatos de validación, la URL del servidor
+    y la URL del authorization server son referenciales.
+
+servers:
+  - url: https://tokenizacion.interno.example/
+    description: Referencial
+
+tags:
+  - name: clientes
+  - name: cuentas
+  - name: tarjetas
+  - name: conversaciones
+
+paths:
+  # ───────────────────────────── Clientes ─────────────────────────────
+  /v1/clientes/tokens:
+    post:
+      tags: [clientes]
+      operationId: emitirTokensCliente
+      summary: Emite tokens de cliente
+      description: |
+        Solo para identidad de colaborador. En identidad de cliente el
+        cliente se deriva del sub y no se tokeniza.
+      security:
+        - appToken: ['tokens:cliente:emitir']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmitirClientesRequest' }
+            example:
+              items:
+                - { ref: a, valor: "0012345678" }
+      responses:
+        '200':
+          $ref: '#/components/responses/Emitidos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  /v1/clientes/tokens/resolve:
+    post:
+      tags: [clientes]
+      operationId: resolverTokensCliente
+      summary: Resuelve tokens de cliente a código de cliente
+      security:
+        - appToken: ['tokens:cliente:resolver']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolverRequest' }
+            example:
+              tokens: [cliente_tok_8f3aKe2LpQ9xWz5RtVn7BcMd]
+      responses:
+        '200':
+          $ref: '#/components/responses/Resueltos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '404': { $ref: '#/components/responses/TokenNoValido' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  # ───────────────────────────── Cuentas ──────────────────────────────
+  /v1/cuentas/tokens:
+    post:
+      tags: [cuentas]
+      operationId: emitirTokensCuenta
+      summary: Emite tokens de cuenta
+      security:
+        - appToken: ['tokens:cuenta:emitir']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmitirCuentasRequest' }
+            example:
+              items:
+                - { ref: a, valor: "19312345678012" }
+                - { ref: b, valor: "19398765432155" }
+      responses:
+        '200':
+          $ref: '#/components/responses/Emitidos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  /v1/cuentas/tokens/resolve:
+    post:
+      tags: [cuentas]
+      operationId: resolverTokensCuenta
+      summary: Resuelve tokens de cuenta a número de cuenta
+      security:
+        - appToken: ['tokens:cuenta:resolver']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolverRequest' }
+            example:
+              tokens: [cuenta_tok_Qw7eRt2YuI8oPa4SdF6gHj1K]
+      responses:
+        '200':
+          $ref: '#/components/responses/Resueltos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '404': { $ref: '#/components/responses/TokenNoValido' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  # ───────────────────────────── Tarjetas ─────────────────────────────
+  /v1/tarjetas/tokens:
+    post:
+      tags: [tarjetas]
+      operationId: emitirTokensTarjeta
+      summary: Emite tokens de tarjeta
+      description: |
+        El valor es el identificador interno de la tarjeta. Nunca el número
+        de tarjeta (PAN).
+      security:
+        - appToken: ['tokens:tarjeta:emitir']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmitirTarjetasRequest' }
+            example:
+              items:
+                - { ref: a, valor: TC00918273, ultimos_4: "5678" }
+                - { ref: b, valor: TC00918274, ultimos_4: "4321" }
+      responses:
+        '200':
+          $ref: '#/components/responses/Emitidos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  /v1/tarjetas/tokens/resolve:
+    post:
+      tags: [tarjetas]
+      operationId: resolverTokensTarjeta
+      summary: Resuelve tokens de tarjeta a identificador interno de tarjeta
+      security:
+        - appToken: ['tokens:tarjeta:resolver']
+      parameters:
+        - $ref: '#/components/parameters/UserToken'
+        - $ref: '#/components/parameters/Traceparent'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolverRequest' }
+            example:
+              tokens: [tarjeta_tok_9Kq2mD4xTzPq0aVb7LrN3sYc]
+      responses:
+        '200':
+          $ref: '#/components/responses/Resueltos'
+        '400': { $ref: '#/components/responses/SolicitudInvalida' }
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+        '404': { $ref: '#/components/responses/TokenNoValido' }
+        '429': { $ref: '#/components/responses/LimiteExcedido' }
+
+  # ─────────────────────────── Conversaciones ─────────────────────────
+  /v1/conversations/{conversationId}:
+    delete:
+      tags: [conversaciones]
+      operationId: cerrarConversacion
+      summary: Cierra la conversación y revoca todos sus tokens
+      description: |
+        Lo invoca el host agéntico al cerrar la sesión, o seguridad ante una
+        sospecha. Es idempotente: responde 204 aunque la conversación no
+        exista o ya haya expirado.
+
+        El conversationId es un UUID globalmente único, así que identifica la
+        conversación por sí solo: no se necesita contexto de usuario, y por eso
+        esta operación no exige X-User-Token, solo el scope. Revoca todos los
+        tokens de ese conversationId, cualquiera que sea el sub o azp que lo
+        haya usado. No devuelve información, por lo que no distingue entre una
+        conversación inexistente y una recién cerrada.
+      security:
+        - appToken: ['conversaciones:revocar']
+      parameters:
+        - name: conversationId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - $ref: '#/components/parameters/Traceparent'
+      responses:
+        '204':
+          description: Conversación cerrada
+        '401': { $ref: '#/components/responses/NoAutenticado' }
+        '403': { $ref: '#/components/responses/ScopeInsuficiente' }
+
+components:
+  securitySchemes:
+    appToken:
+      type: oauth2
+      description: |
+        Token de aplicación del llamador (un MCP o el host agéntico),
+        obtenido por client credentials en el authorization server interno.
+        Los scopes otorgados a cada MCP definen qué recursos puede emitir y
+        resolver. Se valida firma, audiencia, vigencia y scope.
+      flows:
+        clientCredentials:
+          tokenUrl: https://auth.interno.example/oauth2/token
+          scopes:
+            'tokens:cliente:emitir': Emitir tokens de cliente
+            'tokens:cliente:resolver': Resolver tokens de cliente
+            'tokens:cuenta:emitir': Emitir tokens de cuenta
+            'tokens:cuenta:resolver': Resolver tokens de cuenta
+            'tokens:tarjeta:emitir': Emitir tokens de tarjeta
+            'tokens:tarjeta:resolver': Resolver tokens de tarjeta
+            'conversaciones:revocar': Cerrar conversaciones y revocar sus tokens
+
+  parameters:
+    UserToken:
+      name: X-User-Token
+      in: header
+      required: true
+      description: |
+        JWT delegado del usuario, tal como llegó al MCP. Se emite uno por
+        conversación. El servicio valida firma, audiencia y vigencia, y toma
+        de él tres claims: sub (usuario), azp (app agéntica) y conversacionId.
+        El conversacionId lo genera el host agéntico en el servidor y no
+        contiene datos del usuario. La primera emisión con un conversacionId
+        nuevo crea la conversación y la liga a ese sub y azp.
+      schema: { type: string }
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: Contexto de traza W3C para correlación con OpenTelemetry.
+      schema: { type: string }
+
+  schemas:
+    Ref:
+      type: string
+      maxLength: 32
+      description: |
+        Correlaciona el ítem del pedido con el de la respuesta. Debe ser único
+        dentro de la llamada. Si se repite un ref en el mismo lote, el servicio
+        rechaza el lote completo con 400 SOLICITUD_INVALIDA (los lotes son
+        atómicos). Esta unicidad se valida en el servidor; JSON Schema no puede
+        expresarla. Repetir el mismo valor con distintos ref sí está permitido:
+        por idempotencia, cada ítem recibe el mismo token con su propio ref.
+
+    EmitirClientesRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [ref, valor]
+            additionalProperties: false
+            properties:
+              ref: { $ref: '#/components/schemas/Ref' }
+              valor:
+                type: string
+                maxLength: 64
+                description: Código de cliente del core. Nunca el DNI.
+
+    EmitirCuentasRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [ref, valor]
+            additionalProperties: false
+            properties:
+              ref: { $ref: '#/components/schemas/Ref' }
+              valor:
+                type: string
+                maxLength: 64
+                description: Número de cuenta. El servicio deriva de él el campo mostrar.
+
+    EmitirTarjetasRequest:
+      type: object
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [ref, valor, ultimos_4]
+            additionalProperties: false
+            properties:
+              ref: { $ref: '#/components/schemas/Ref' }
+              valor:
+                type: string
+                maxLength: 64
+                description: Identificador interno de la tarjeta. Nunca el PAN.
+              ultimos_4:
+                type: string
+                pattern: '^\d{4}$'
+                description: Últimos cuatro dígitos, para construir el campo mostrar.
+
+    EmitirResponse:
+      type: object
+      required: [conversacion_expira_en, items]
+      properties:
+        conversacion_expira_en:
+          type: integer
+          description: |
+            Segundos hasta que la conversación expire por inactividad, sin
+            superar el tope absoluto. Aplica a todos los tokens de la
+            conversación.
+        items:
+          type: array
+          items:
+            type: object
+            required: [ref, token]
+            properties:
+              ref: { type: string }
+              token:
+                type: string
+                pattern: '^(cliente|cuenta|tarjeta)_tok_[A-Za-z0-9_-]{24,}$'
+                description: Referencia opaca. Es lo único que el MCP entrega al agente como identificador.
+              mostrar:
+                type: string
+                description: |
+                  Representación enmascarada para mostrar al usuario.
+                  Presente en cuenta ("*** 8012") y tarjeta ("**** 5678");
+                  ausente en cliente.
+
+    ResolverRequest:
+      type: object
+      required: [tokens]
+      additionalProperties: false
+      properties:
+        tokens:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: { type: string }
+
+    ResolverResponse:
+      type: object
+      required: [conversacion_expira_en, items]
+      properties:
+        conversacion_expira_en: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            required: [token, valor]
+            properties:
+              token: { type: string }
+              valor:
+                type: string
+                description: Valor real, para uso interno del MCP. No debe retornarse al agente.
+
+    Error:
+      type: object
+      required: [codigo, mensaje]
+      properties:
+        codigo:
+          type: string
+          enum:
+            - SOLICITUD_INVALIDA
+            - NO_AUTENTICADO
+            - SCOPE_INSUFICIENTE
+            - TOKEN_NO_VALIDO
+            - LIMITE_EXCEDIDO
+        mensaje:
+          type: string
+          description: Texto genérico. No incluye valores ni la causa detallada.
+        traza:
+          type: string
+          description: Identificador de traza para soporte.
+
+  responses:
+    Emitidos:
+      description: |
+        Tokens emitidos, en el mismo orden del pedido. Emitir de nuevo el
+        mismo valor dentro de la misma conversación devuelve el mismo token.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/EmitirResponse' }
+          example:
+            conversacion_expira_en: 900
+            items:
+              - { ref: a, token: tarjeta_tok_9Kq2mD4xTzPq0aVb7LrN3sYc, mostrar: "**** 5678" }
+              - { ref: b, token: tarjeta_tok_Xm71hQe8RwUj5nKc2ZfA6tGd, mostrar: "**** 4321" }
+    Resueltos:
+      description: Valores resueltos, en el mismo orden del pedido.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ResolverResponse' }
+          example:
+            conversacion_expira_en: 900
+            items:
+              - { token: tarjeta_tok_9Kq2mD4xTzPq0aVb7LrN3sYc, valor: TC00918273 }
+    SolicitudInvalida:
+      description: |
+        Body inválido, valor con formato incorrecto para el recurso, o ref
+        duplicado dentro del lote (se rechaza el lote completo).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NoAutenticado:
+      description: Token de aplicación o JWT de usuario ausente, inválido o vencido.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ScopeInsuficiente:
+      description: El token de aplicación no tiene el scope que exige la operación.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TokenNoValido:
+      description: |
+        Respuesta única para token inexistente, conversación expirada o
+        cerrada, token de otro usuario, de otra app, de otra conversación
+        o de otro recurso. La causa real se registra solo en auditoría.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            codigo: TOKEN_NO_VALIDO
+            mensaje: La referencia no es válida. Vuelva a consultar el recurso.
+    LimiteExcedido:
+      description: |
+        Se excedió el límite de velocidad (rate limit) de la operación. Al ser
+        un servicio interno, el límite protege frente a bucles o errores de un
+        MCP, no es una defensa contra abuso externo. Es temporal y no bloquea
+        la conversación: el cliente reintenta pasado Retry-After.
+      headers:
+        Retry-After:
+          description: Segundos a esperar antes de reintentar.
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
