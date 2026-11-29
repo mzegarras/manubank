@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Entorno / secretos — NUNCA versionar (Principio: manejo de secretos)
+.env
+.env.*
+*.key
+*.pem
+
+# SO / editor
+.DS_Store
+.idea/
+.vscode/

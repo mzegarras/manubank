@@ -1,0 +1,118 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Qué es este proyecto
+
+Agente conversacional bancario (**ManuBank**) construido **módulo a módulo**. El objetivo
+rector del proyecto **no es solo que funcione, sino identificar brechas de seguridad** a
+medida que se incorporan los módulos. Esto cambia cómo se trabaja: cada incremento lleva su
+análisis de amenazas y las brechas se registran explícitamente en vez de ocultarse.
+
+Idioma del código, comentarios, docstrings y documentos de diseño: **español**. Manténlo.
+
+## Stack y disciplina de versiones (NO confundir con APIs antiguas)
+
+- **Python 3.11+**. Imports absolutos con prefijo `src.` (p. ej. `from src.shared...`); el repo
+  se ejecuta con la raíz en `PYTHONPATH`, no se instala como paquete.
+- **LangChain 1.x**: el agente se arma con `create_agent(model, tools, system_prompt=...)`
+  (NO existe `AgentExecutor`/`create_tool_calling_agent` aquí). Se invoca con
+  `agente.invoke({"messages": [("user", texto)]})` y la respuesta es `resultado["messages"][-1]`.
+- **Claude** vía `langchain-anthropic` (`ChatAnthropic`). Modelo por defecto `claude-opus-4-8`
+  (configurable por entorno). La credencial es `ANTHROPIC_API_KEY`.
+- **MCP `mcp` 2.x**: la clase es `MCPServer` (`from mcp.server.mcpserver import MCPServer`),
+  NO `FastMCP`. El decorador `@mcp.tool()` y `.run(transport=...)` siguen igual. Cliente HTTP:
+  `streamable_http_client` + `ClientSession` (transporte es una 2-tupla `(read, write)`).
+
+## Arquitectura (la frontera de confianza importa)
+
+El flujo refleja la constitución (`.specify/memory/constitution.md`): el LLM nunca toca el
+core ni ve datos sensibles sin pasar por los controles.
+
+```
+Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core bancario
+   src/agent/                 (frontera)       src/mcp_cuentas/    (JWT del usuario)
+   solo ve ResumenCuenta                       único que resuelve datos sensibles
+```
+
+- **`src/agent/`** — lo que ve el LLM. Una única tool por capacidad; `tools/consultar_cuentas.py`
+  es cliente del MCP, **nunca** llama al core. La identidad (JWT) se liga a la tool desde el
+  contexto de la conversación, **no** se pasa como argumento del LLM (evita suplantación).
+- **`src/mcp_cuentas/`** — el único componente que habla con el core (con el JWT del usuario,
+  pertenencia aguas arriba) y, en el diseño final, tokeniza/enmascara antes de devolver. El
+  handler (`handlers/consultar_cuentas.py`) sigue un orden fijo: validar JWT → consultar core →
+  construir `ResumenCuenta[]` → auditar → devolver. Resultado ∈ `ok|sin_cuentas|no_autenticado|error_origen`.
+- **`src/shared/`** — transversal y reutilizado por futuros módulos: `seguridad/contexto.py`
+  (valida JWT, extrae la terna `sub`/`azp`/`conversacionId`), `auditoria.py` (log estructurado
+  **sin PII**: hash del `sub`, nunca el `sub` ni el número de cuenta en claro), `config.py`.
+- El **servicio de tokenización** (contrato en `tokenizacion.yaml`) es interno y **NUNCA** se
+  publica en el MCP Gateway. El core nunca se expone al agente.
+
+Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
+se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
+
+## Brechas de seguridad: WARNING.MD es el sistema de registro
+
+Toda advertencia o brecha de seguridad (incluida cualquier suspensión temporal de un principio
+de la constitución) se registra en **`WARNING.MD`** con un ID estable `SEC-NNN`. Los artefactos
+de cada feature (`plan.md`, `research.md`, `quickstart.md`) **referencian por ID**, no duplican
+la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
+
+- **SEC-001 (ABIERTA, Alta)**: en la iteración actual NO se usa tokenización; `ResumenCuenta`
+  expone el número de cuenta **en claro** hacia el contexto del LLM (incumple Principio II /
+  FR-005). **Uso solo con datos y entorno de prueba** (`MANUBANK_CORE_FAKE=true`). La prueba
+  `tests/integration/test_sec001_datos_en_claro.py` reproduce la brecha; el test "objetivo"
+  está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización, forzando
+  a actualizar el test y cerrar SEC-001.
+
+## Comandos
+
+```bash
+# Entorno (una vez)
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+
+# Tests / un solo test / un caso
+.venv/bin/python -m pytest -q
+.venv/bin/python -m pytest tests/integration/test_consulta_cuentas.py
+.venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
+
+# Lint / formato
+.venv/bin/ruff check src tests          # --fix para autocorregir
+.venv/bin/black src tests
+
+# Correr el MCP de Cuentas (HTTP) y el agente localmente
+MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
+.venv/bin/python -m src.agent.main "¿me muestras mis cuentas?"   # necesita ANTHROPIC_API_KEY
+
+# Docker (compose en la raíz; cada módulo su Dockerfile en src/<modulo>/docker/)
+docker compose build
+docker compose run --rm agent "¿me muestras mis cuentas?"
+```
+
+Config por entorno: variables `MANUBANK_*` (ver `config.py` / `.env.example`) y
+`ANTHROPIC_API_KEY`. `.env` está en `.gitignore`. Sin `MANUBANK_JWT_SECRET` se corre en modo
+prueba (JWT sin verificar firma), coherente con el alcance actual.
+
+## Flujo de trabajo: Spec Kit
+
+El desarrollo se dirige con comandos `/speckit-*` (skills en `.claude/skills/`). Orden por
+módulo: **`/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`**
+(opcionales: `/speckit-clarify`, `/speckit-analyze`). Artefactos por feature en
+`specs/<NNN-nombre>/` (`spec.md`, `plan.md`, `research.md` con threat model, `data-model.md`,
+`contracts/`, `quickstart.md`, `tasks.md`). La constitución vive en
+`.specify/memory/constitution.md` (v1.0.0) y los cambios pasan por `/speckit-constitution`.
+
+Al implementar: las tareas completadas se marcan `[X]` en `tasks.md`. `data-model.md` es la
+fuente canónica de restricciones de campos; `contracts/*.md` definen invariantes verificables
+(`INV-*` del agente, `INV-M*` del MCP) que las pruebas de contrato comprueban.
+
+## Convenciones estructurales
+
+- Un módulo = una carpeta bajo `src/`. Su imagen Docker va en `src/<modulo>/docker/Dockerfile`
+  con **build context = raíz** (comparten `src/shared` y `pyproject.toml`). `docker-compose.yml`
+  en la raíz orquesta los módulos.
+- Las pruebas usan dobles (core en memoria `CoreCuentasFake`, `McpClientFake` en
+  `tests/conftest.py`) y un emisor de JWT de prueba; no requieren Claude ni red. `MANUBANK_CORE_FAKE`
+  por defecto es `true`.
+- Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `README.md`.
