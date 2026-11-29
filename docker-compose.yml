@@ -2,14 +2,20 @@
 # Cada módulo tiene su Dockerfile en src/<modulo>/docker/; el build context es la raíz
 # porque los módulos comparten src/shared y pyproject.toml.
 #
-# Módulo 1: consulta de cuentas → servicios `mcp-cuentas` y `agent`.
+# Feature 002 (frontera de confianza, Principio IV): el agente ya NO habla directamente con el
+# MCP de Cuentas. Todo su tráfico MCP pasa por **agentgateway**, que exige credencial de
+# aplicación y proxya al MCP por la red interna.
 #
-# ⚠️ SEC-001 (ver WARNING.MD): MANUBANK_CORE_FAKE=true (datos de prueba, en claro).
-#    No usar con datos reales mientras SEC-001 esté abierta.
+# Redes:
+#   - manubank-borde:   agent + agentgateway   (el agente solo alcanza el gateway)
+#   - manubank-interna: agentgateway + mcp-cuentas (el agente NO está aquí; sin puerto de host)
+#
+# ⚠️ SEC-001 (WARNING.MD): MANUBANK_CORE_FAKE=true (datos de prueba, en claro). Solo pruebas.
+# ⚠️ SEC-002 (WARNING.MD): tramo gateway→MCP sin token de aplicación (defensa por red interna).
 
 services:
-  # MCP de Cuentas: publica consultar_cuentas por streamable-http. En producción NO se
-  # expone al agente directamente, sino a través del MCP Gateway (Principio IV).
+  # MCP de Cuentas: publica consultar_cuentas por streamable-http. Solo alcanzable por el
+  # gateway, por la red interna (FR-006). NO expone puerto de host: depuración vía `docker exec`.
   mcp-cuentas:
     build:
       context: .
@@ -20,12 +26,40 @@ services:
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
       # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
-    ports:
-      - "8000:8000"   # expuesto solo para pruebas locales
+    # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
+    # ni desde el contenedor del agente, solo desde el gateway por la red interna.
     networks:
-      - manubank
+      - manubank-interna
 
-  # Agente conversacional (LangChain + Claude). Lee ANTHROPIC_API_KEY de .env.
+  # agentgateway — frontera de confianza (Principio IV). Recibe MCP del agente en :3000, exige
+  # credencial de aplicación (apiKey mode strict) y proxya a mcp-cuentas por la red interna.
+  # La imagen es distroless (sin shell/curl): no se define HEALTHCHECK de contenedor; la ventana
+  # "aún no listo" la maneja el agente de forma elegante (conexión fallida → error_origen).
+  # Readiness externa (quickstart): http://localhost:15021/healthz/ready
+  agentgateway:
+    image: cr.agentgateway.dev/agentgateway:latest
+    command: ["-f", "/config.yaml"]
+    volumes:
+      - ./gateway/agentgateway/config.yaml:/config.yaml:ro
+    environment:
+      # Clave esperada por la política apiKey del config.yaml ($MANUBANK_GATEWAY_API_KEY).
+      MANUBANK_GATEWAY_API_KEY: ${MANUBANK_GATEWAY_API_KEY:-token-de-prueba-agente}
+      # Consola de admin: por defecto bindea a 127.0.0.1 (solo loopback del contenedor). Para
+      # alcanzarla desde el host hay que bindear a 0.0.0.0. ⚠️ La consola NO tiene autenticación
+      # y expone endpoints de apagado y volcado de config: SOLO para inspección local/pruebas.
+      ADMIN_ADDR: 0.0.0.0:15000
+    ports:
+      - "3000:3000"     # puerto MCP (expuesto al host solo para pruebas locales)
+      - "15000:15000"   # ⚠️ consola de admin / UI (http://localhost:15000/ui) — solo local
+      - "15021:15021"   # readiness (/healthz/ready), para la validación del quickstart
+    depends_on:
+      - mcp-cuentas
+    networks:
+      - manubank-borde
+      - manubank-interna
+
+  # Agente conversacional (LangChain + Claude). Lee ANTHROPIC_API_KEY y la credencial del .env.
+  # Su ÚNICO destino MCP es el gateway (no conoce la dirección interna del MCP) — INV-A1.
   agent:
     build:
       context: .
@@ -33,24 +67,19 @@ services:
     env_file:
       - .env
     environment:
-      # En dev esta URL resuelve al MCP de Cuentas; en producción apunta al MCP Gateway.
-      MANUBANK_MCP_GATEWAY_URL: http://mcp-cuentas:8000
+      MANUBANK_MCP_GATEWAY_URL: http://agentgateway:3000/mcp
+      # Credencial de aplicación agente→gateway (FR-011). Debe coincidir con la del gateway.
+      MANUBANK_GATEWAY_APP_TOKEN: ${MANUBANK_GATEWAY_APP_TOKEN:-token-de-prueba-agente}
     depends_on:
-      - mcp-cuentas
+      # Ordena el arranque: el agente parte tras el gateway. Si aún no está listo, el agente
+      # informa indisponibilidad (error_origen) en vez de dar por buena la consulta (FR-007).
+      agentgateway:
+        condition: service_started
     networks:
-      - manubank
-
-  # --- MCP Gateway (frontera de confianza, Principio IV) ---
-  # Placeholder: en producción un MCP Gateway se interpone aquí y proxya a mcp-cuentas;
-  # el servicio de tokenización (interno) NUNCA se publica en él. Se añadirá como imagen
-  # propia cuando el módulo de Gateway se especifique.
-  # gateway:
-  #   build:
-  #     context: .
-  #     dockerfile: gateway/docker/Dockerfile
-  #   depends_on: [mcp-cuentas]
-  #   networks: [manubank]
+      - manubank-borde
 
 networks:
-  manubank:
+  manubank-borde:
+    driver: bridge
+  manubank-interna:
     driver: bridge
