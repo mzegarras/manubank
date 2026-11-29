@@ -1,0 +1,66 @@
+"""Servidor MCP de Tarjetas (T014).
+
+Publica la operación `consultar_tarjetas` en el MCP Gateway como SEGUNDO target (junto al
+MCP de Cuentas). Exige JWT de usuario; el contexto de seguridad viaja en tokens firmados,
+nunca en el body.
+
+En esta iteración el JWT de usuario se recibe como argumento de la tool desde el Gateway
+(que lo propaga desde el contexto firmado de la conversación). La resolución de datos
+sensibles ocurre aquí dentro; el agente solo recibe el ResumenTarjeta (en claro — SEC-003).
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+
+from mcp.server.mcpserver import MCPServer
+
+from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjetasHttp
+from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
+from src.mcp_tarjetas.models import TipoTarjeta
+from src.shared.config import cargar_config
+
+_config = cargar_config()
+_core = CoreTarjetasFake() if _config.core_fake else CoreTarjetasHttp(_config.core_tarjetas_url)
+
+mcp = MCPServer("mcp-tarjetas")
+
+
+@mcp.tool()
+def consultar_tarjetas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
+    """Devuelve las tarjetas del cliente autenticado (resumen, en claro por SEC-003).
+
+    Incluye, por tarjeta, el estado de los flags de compras por internet y en el extranjero
+    (tri-estado: true/false/null).
+
+    `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
+    `tipo`: filtro opcional 'credito' | 'debito'.
+    """
+    tipo_enum = TipoTarjeta(tipo) if tipo else None
+    respuesta = consultar_tarjetas(
+        jwt_usuario=jwt_usuario,
+        tipo=tipo_enum,
+        core=_core,
+        jwt_secret=_config.jwt_secret,
+        jwt_algoritmo=_config.jwt_algoritmo,
+        timestamp=datetime.now(UTC).isoformat(),
+    )
+    return {
+        "resultado": respuesta.resultado,
+        "tarjetas": [t.model_dump(mode="json") for t in respuesta.tarjetas],
+    }
+
+
+if __name__ == "__main__":
+    # Transporte configurable: 'stdio' para local/Gateway por stdio; 'streamable-http'
+    # para correr como servicio en Docker. Host 0.0.0.0 para ser alcanzable entre contenedores.
+    transporte = os.getenv("MANUBANK_MCP_TRANSPORT", "stdio")
+    if transporte == "streamable-http":
+        mcp.run(
+            transport="streamable-http",
+            host=os.getenv("MANUBANK_MCP_HOST", "0.0.0.0"),
+            port=int(os.getenv("MANUBANK_MCP_PORT", "8000")),
+        )
+    else:
+        mcp.run()

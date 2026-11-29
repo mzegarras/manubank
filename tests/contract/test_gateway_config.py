@@ -1,9 +1,11 @@
-"""Contrato del gateway (T010 de la feature 002): solo publica cuentas (INV-G4 / SC-004).
+"""Contrato del gateway (T010 de la feature 002; actualizado en 003): solo capacidades del
+agente, ningún servicio interno (INV-G4 / SC-004).
 
 Lectura estática de `gateway/agentgateway/config.yaml`. Verifica que:
 
-- Hay exactamente UN target y es `mcp-cuentas` (ningún servicio interno publicado — FR-005).
-- No se referencia el core ni la tokenización (0 servicios internos accesibles — SC-004).
+- Solo se publican capacidades destinadas al agente: `mcp-cuentas` (001) y `mcp-tarjetas`
+  (003). Añadir una capacidad = añadir un target (002 FR-010 / 003 FR-014).
+- No se referencia el core ni la tokenización (0 servicios internos accesibles — FR-005/SC-004).
 - El borde exige credencial de aplicación (apiKey, mode: strict) — FR-011.
 - El puerto MCP del gateway es 3000.
 """
@@ -21,12 +23,17 @@ def _cargar():
     return yaml.safe_load(_CONFIG.read_text(encoding="utf-8"))
 
 
-def test_un_unico_target_mcp_cuentas():
+def test_targets_son_capacidades_del_agente():
     mcp = _cargar()["mcp"]
     targets = mcp["targets"]
-    assert len(targets) == 1
-    assert targets[0]["name"] == "mcp-cuentas"
-    assert targets[0]["mcp"]["host"] == "http://mcp-cuentas:8000/mcp"
+    nombres = {t["name"] for t in targets}
+    hosts = {t["mcp"]["host"] for t in targets}
+    # Capacidades destinadas al agente: cuentas (001) y tarjetas (003).
+    assert nombres == {"mcp-cuentas", "mcp-tarjetas"}
+    assert hosts == {
+        "http://mcp-cuentas:8000/mcp",
+        "http://mcp-tarjetas:8000/mcp",
+    }
 
 
 def test_no_publica_servicios_internos():
@@ -37,8 +44,11 @@ def test_no_publica_servicios_internos():
     for host in hosts:
         assert "tokeniz" not in host
         assert "core" not in host
-    # El único host publicado es el MCP de Cuentas.
-    assert hosts == ["http://mcp-cuentas:8000/mcp"]
+    # Solo se publican capacidades del agente (cuentas y tarjetas), nada interno.
+    assert set(hosts) == {
+        "http://mcp-cuentas:8000/mcp",
+        "http://mcp-tarjetas:8000/mcp",
+    }
 
 
 def test_borde_exige_credencial_de_aplicacion():

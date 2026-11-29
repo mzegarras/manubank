@@ -3,8 +3,9 @@
 # Proxy MCP: recibe MCP del agente en :3000, exige credencial de aplicación (apiKey, mode
 # strict) y lo reenvía por streamable-http al MCP de Cuentas por la red interna.
 #
-# Qué se publica: SOLO la capacidad de cuentas (un único target). Qué NO: el core bancario y
-# el servicio de tokenización (ni son targets ni comparten la red de borde) — FR-005 / INV-G4.
+# Qué se publica: las capacidades destinadas al agente (cuentas y, desde 003, tarjetas) como
+# targets MCP. Qué NO: el core bancario y el servicio de tokenización (ni son targets ni
+# comparten la red de borde) — FR-005 / INV-G4.
 #
 # Secretos: la clave de apiKey viene por entorno ($MANUBANK_GATEWAY_API_KEY), NUNCA inline real.
 #
@@ -26,9 +27,14 @@ mcp:
         - "*"
       exposeHeaders:
         - "Mcp-Session-Id"
-  # Un único target: el MCP de Cuentas, alcanzable solo por la red interna de Docker.
+  # Targets: MCP de Cuentas y MCP de Tarjetas (003), alcanzables solo por la red interna de
+  # Docker. Añadir una capacidad = añadir un target aquí; el agente sigue apuntando solo al
+  # gateway y no conoce la dirección interna de ningún MCP (002 FR-010 / 003 FR-014).
   targets:
     - name: mcp-cuentas
       mcp:
         # Sin barra final a propósito: este MCP server sirve en /mcp y /mcp/ responde 307.
         host: http://mcp-cuentas:8000/mcp
+    - name: mcp-tarjetas
+      mcp:
+        host: http://mcp-tarjetas:8000/mcp

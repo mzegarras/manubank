@@ -1,7 +1,10 @@
 """Auditoría estructurada sin PII (T006, FR-010, INV-M5).
 
 Registra qué se consultó, por quién (referencia no reversible del sub) y en qué
-conversación, sin datos sensibles en claro (ni número de cuenta, ni sub, ni saldos).
+conversación, sin datos sensibles en claro (ni número de cuenta/tarjeta, ni sub, ni saldos).
+
+Neutra de capacidad [003]: el campo de conteo es `num_items` (no específico de cuentas) y
+`Resultado` cubre cuentas y tarjetas; futuros módulos reutilizan esta función sin duplicarla.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from src.shared.seguridad.contexto import ContextoDeSeguridad
 
 _logger = logging.getLogger("manubank.auditoria")
 
-Resultado = Literal["ok", "sin_cuentas", "no_autenticado", "error_origen"]
+Resultado = Literal["ok", "sin_cuentas", "sin_tarjetas", "no_autenticado", "error_origen"]
 
 
 @dataclass(frozen=True)
@@ -26,7 +29,7 @@ class RegistroAuditoria:
     timestamp: str
     operacion: str
     resultado: Resultado
-    num_cuentas: int
+    num_items: int  # conteo de ítems devueltos (cuentas/tarjetas), nunca los datos
 
 
 def _ref_sub(sub: str) -> str:
@@ -39,7 +42,7 @@ def registrar(
     contexto: ContextoDeSeguridad | None,
     operacion: str,
     resultado: Resultado,
-    num_cuentas: int,
+    num_items: int,
     timestamp: str,
 ) -> RegistroAuditoria:
     """Construye y emite un RegistroAuditoria. `timestamp` se inyecta (ISO-8601) para ser testeable."""
@@ -49,7 +52,7 @@ def registrar(
         timestamp=timestamp,
         operacion=operacion,
         resultado=resultado,
-        num_cuentas=num_cuentas,
+        num_items=num_items,
     )
     _logger.info("auditoria %s", json.dumps(asdict(registro), ensure_ascii=False))
     return registro

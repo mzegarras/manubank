@@ -21,6 +21,7 @@ import jwt
 
 from src.agent.app import construir_agente
 from src.agent.clients.mcp_cuentas_http import McpCuentasHttp
+from src.agent.clients.mcp_tarjetas_http import McpTarjetasHttp
 from src.shared.config import cargar_config
 
 
@@ -45,9 +46,17 @@ def main() -> None:
     if not url_mcp.endswith("/mcp"):
         url_mcp = f"{url_mcp}/mcp"
 
-    # Credencial de aplicación agente→gateway (frontera de confianza, FR-011).
-    cliente_mcp = McpCuentasHttp(url_mcp, app_token=config.gateway_app_token)
-    agente = construir_agente(cliente_mcp=cliente_mcp, jwt_usuario=_jwt_demo(), config=config)
+    # Credencial de aplicación agente→gateway (frontera de confianza, FR-011). Ambos clientes
+    # apuntan a la MISMA URL del gateway (multi-target); el agente no conoce la dirección interna
+    # de ningún MCP.
+    cliente_cuentas = McpCuentasHttp(url_mcp, app_token=config.gateway_app_token)
+    cliente_tarjetas = McpTarjetasHttp(url_mcp, app_token=config.gateway_app_token)
+    agente = construir_agente(
+        cliente_cuentas=cliente_cuentas,
+        cliente_tarjetas=cliente_tarjetas,
+        jwt_usuario=_jwt_demo(),
+        config=config,
+    )
 
     resultado = agente.invoke({"messages": [("user", mensaje)]})
     # create_agent devuelve un estado con 'messages'; el último es la respuesta del agente.

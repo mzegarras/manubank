@@ -42,11 +42,20 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   pertenencia aguas arriba) y, en el diseño final, tokeniza/enmascara antes de devolver. El
   handler (`handlers/consultar_cuentas.py`) sigue un orden fijo: validar JWT → consultar core →
   construir `ResumenCuenta[]` → auditar → devolver. Resultado ∈ `ok|sin_cuentas|no_autenticado|error_origen`.
+- **`src/mcp_tarjetas/`** — análogo a cuentas para tarjetas: mismo orden fijo del handler →
+  `ResumenTarjeta[]` → auditar → devolver. Cada `ResumenTarjeta` incluye dos flags de control de
+  uso con **tri-estado** `bool|None` (`compras_internet`, `compras_extranjero`; `None` = "no
+  disponible", nunca se asume default). `[003]`
 - **`src/shared/`** — transversal y reutilizado por futuros módulos: `seguridad/contexto.py`
   (valida JWT, extrae la terna `sub`/`azp`/`conversacionId`), `auditoria.py` (log estructurado
-  **sin PII**: hash del `sub`, nunca el `sub` ni el número de cuenta en claro), `config.py`.
+  **sin PII**: hash del `sub`, nunca el `sub` ni datos en claro), `config.py`. `auditoria.py` es
+  **neutra de capacidad**: campo `num_items` y `Resultado ∈ ok|sin_cuentas|sin_tarjetas|no_autenticado|error_origen`;
+  reutilízala, no la dupliques por módulo. `[003]`
 - El **servicio de tokenización** (contrato en `tokenizacion.yaml`) es interno y **NUNCA** se
   publica en el MCP Gateway. El core nunca se expone al agente.
+- **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
+  agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool + un
+  cliente MCP dedicado** en `src/agent/clients/`; `construir_agente` registra TODAS las tools. `[003]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -64,6 +73,10 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   `tests/integration/test_sec001_datos_en_claro.py` reproduce la brecha; el test "objetivo"
   está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización, forzando
   a actualizar el test y cerrar SEC-001.
+- **SEC-003 (ABIERTA, Alta)**: misma clase que SEC-001 para tarjetas — `ResumenTarjeta` expone el
+  número de tarjeta (PAN) **en claro** hacia el LLM (incumple Principio II / FR-007 de `003`). Los
+  dos flags NO son sensibles. Mismo entorno de prueba y misma remediación (tokenización) que
+  SEC-001; prueba `tests/integration/test_sec003_datos_en_claro.py` con test objetivo en `xfail`.
 
 ## Comandos
 

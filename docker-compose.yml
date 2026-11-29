@@ -8,7 +8,7 @@
 #
 # Redes:
 #   - manubank-borde:   agent + agentgateway   (el agente solo alcanza el gateway)
-#   - manubank-interna: agentgateway + mcp-cuentas (el agente NO está aquí; sin puerto de host)
+#   - manubank-interna: agentgateway + mcp-cuentas + mcp-tarjetas (el agente NO está aquí; sin puerto de host)
 #
 # ⚠️ SEC-001 (WARNING.MD): MANUBANK_CORE_FAKE=true (datos de prueba, en claro). Solo pruebas.
 # ⚠️ SEC-002 (WARNING.MD): tramo gateway→MCP sin token de aplicación (defensa por red interna).
@@ -28,6 +28,23 @@ services:
       # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway por la red interna.
+    networks:
+      - manubank-interna
+
+  # MCP de Tarjetas (003): publica consultar_tarjetas por streamable-http. Segundo target del
+  # gateway. Mismo aislamiento que cuentas: solo alcanzable por el gateway, sin puerto de host.
+  # ⚠️ SEC-003 (WARNING.MD): devuelve datos de tarjeta (PAN) en claro. Solo entorno de prueba.
+  mcp-tarjetas:
+    build:
+      context: .
+      dockerfile: src/mcp_tarjetas/docker/Dockerfile
+    environment:
+      MANUBANK_MCP_TRANSPORT: streamable-http
+      MANUBANK_MCP_HOST: 0.0.0.0
+      MANUBANK_MCP_PORT: "8000"
+      MANUBANK_CORE_FAKE: "true"
+      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+    # Sin `ports:` a propósito (FR-006): sin puerto de host; depuración vía `docker exec`.
     networks:
       - manubank-interna
 
@@ -54,6 +71,7 @@ services:
       - "15021:15021"   # readiness (/healthz/ready), para la validación del quickstart
     depends_on:
       - mcp-cuentas
+      - mcp-tarjetas
     networks:
       - manubank-borde
       - manubank-interna
