@@ -54,5 +54,5 @@ def test_inv_m5_auditoria_en_error_sin_pii(core_demo: CoreCuentasFake, caplog):
     assert "cli-001" not in payload
     datos = json.loads(payload.split("auditoria ", 1)[1])
     assert datos["resultado"] == "error_origen"
-    assert datos["num_cuentas"] == 0
+    assert datos["num_items"] == 0
     assert datos["sub_ref"].startswith("sub_")

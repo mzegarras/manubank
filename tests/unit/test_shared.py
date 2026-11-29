@@ -43,7 +43,7 @@ def test_registrar_sin_contexto_usa_anon():
         contexto=None,
         operacion="consultar_cuentas",
         resultado="no_autenticado",
-        num_cuentas=0,
+        num_items=0,
         timestamp=TS,
     )
     assert reg.sub_ref == "sub_anon"

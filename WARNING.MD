@@ -95,6 +95,52 @@ de aplicación debe ser rechazada.
 
 ---
 
+## SEC-003 — Datos de tarjeta en claro hacia el LLM
+
+- **Severidad**: Alta
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-11-29
+- **Feature / módulo**: `003-mcp-tarjetas`
+- **Principio incumplido**: II — No Exposición de Datos Sensibles al LLM (y spec FR-007).
+
+**Descripción**: Por decisión explícita del usuario, esta iteración del MCP de Tarjetas **no
+integra el servicio de tokenización**. El MCP devuelve los datos **en claro**, incluido el número
+de tarjeta (PAN) completo, por lo que llegan al contexto de Claude y potencialmente a sus
+trazas/registros. Es la misma clase de brecha que **SEC-001** (cuentas), ahora para tarjetas.
+
+**Impacto**: Exposición de PII sensible (PAN, categoría PCI) en el contexto del LLM. Amplía el
+riesgo de las amenazas TT1 (fuga de PII), TT5 (prompt injection que exfiltra datos del contexto)
+y TT7 (fuga por logs/trazas) descritas en `specs/003-mcp-tarjetas/research.md` §Threat Model. Los
+dos flags (compras por internet / en el extranjero) **no** son identificadores sensibles y su
+exposición no constituye brecha (amenaza TT8, aceptada por diseño).
+
+**Condición de uso**: Permitido **solo con datos y entornos de prueba** (`MANUBANK_CORE_FAKE=true`).
+No usar con datos reales de clientes mientras la brecha esté abierta.
+
+**Controles que SÍ siguen vigentes** (no afectados por SEC-003):
+- Pertenencia por JWT aguas arriba (Principio III, FR-005).
+- El agente accede al MCP de Tarjetas solo vía MCP Gateway, como segundo target (Principio IV,
+  FR-014).
+- Auditoría de negocio sin PII (Principio V, FR-013).
+
+**Remediación comprometida**: Integrar el servicio de tokenización (`tokenizacion.yaml`) —
+referencias opacas acotadas a la terna (sub, azp, conversacionId) que expiran con la conversación,
+más enmascaramiento del PAN (`****1234`)— en el mismo módulo que cierre SEC-001. Al cerrarla se
+restauran las invariantes INV-T1 / INV-MT1 (no PII), INV-MT3 (tokens por terna) e INV-MT4
+(tokenización fuera del Gateway).
+
+**Nota de gobierno**: El Constitution Check del plan `003-mcp-tarjetas` **no queda limpio** (el
+Principio II está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001**. Se
+procede bajo el mecanismo de aceptación explícita de los Principios I y V; el gate vuelve a estado
+limpio al cerrar SEC-003.
+
+**Detección / verificación**: Escenario E2 de `specs/003-mcp-tarjetas/quickstart.md` y la prueba
+`tests/integration/test_sec003_datos_en_claro.py` reproducen la brecha hoy; el test "objetivo"
+está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización, forzando a
+actualizar el test y cerrar SEC-003.
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 

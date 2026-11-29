@@ -1,16 +1,24 @@
 # ManuBank — Agente bancario
 
 Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo rector es
-**identificar brechas de seguridad**. Flujo actual: consulta de cuentas mediante una única tool
-del agente (LangChain + Claude) → **MCP Gateway (agentgateway)** → MCP de Cuentas → core.
+**identificar brechas de seguridad**. Capacidades actuales, cada una como una tool del agente
+(LangChain + Claude) → **MCP Gateway (agentgateway)** → su MCP → core:
 
-El agente **solo** alcanza el MCP a través del gateway (frontera de confianza, Principio IV): el
-gateway exige una credencial de aplicación y el MCP queda aislado en una red interna sin puerto
-de host. Ver la feature [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
+- **Consulta de cuentas** (`consultar_cuentas` → MCP de Cuentas): tipo, moneda, saldo, estado.
+- **Consulta de tarjetas** (`consultar_tarjetas` → MCP de Tarjetas): tipo, marca, moneda, estado
+  y si las **compras por internet** y las **compras en el extranjero** están habilitadas o
+  deshabilitadas. Ver [`specs/003-mcp-tarjetas`](specs/003-mcp-tarjetas/spec.md).
+
+El agente **solo** alcanza los MCP a través del gateway (frontera de confianza, Principio IV): el
+gateway exige una credencial de aplicación y los MCP quedan aislados en una red interna sin puerto
+de host. Cada capacidad nueva se publica como un **target** más del mismo gateway, sin que el
+agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
 
 > ⚠️ **Brechas vigentes** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
 > - **SEC-001**: los datos de cuenta viajan **en claro** (sin tokenización).
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
+> - **SEC-003**: los datos de tarjeta (número/PAN) viajan **en claro** (sin tokenización). Los
+>   flags de compras por internet / en el extranjero no son sensibles.
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
@@ -37,7 +45,8 @@ cp .env.example .env
 
 `.env` está en `.gitignore`. Sin `MANUBANK_JWT_SECRET` el agente corre en **modo prueba**
 (JWT sin verificar firma) y con `MANUBANK_CORE_FAKE=true` (core en memoria con clientes de
-prueba: `cli-001` tiene cuentas, `cli-002` no).
+prueba: `cli-001` tiene cuentas y tarjetas —una con compras por internet habilitadas y en el
+extranjero deshabilitadas, otra con un flag no informado—; `cli-002` no tiene ninguna).
 
 La credencial de aplicación agente→gateway viene de `.env`: `MANUBANK_GATEWAY_APP_TOKEN` (la que
 envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el gateway). En
@@ -48,11 +57,12 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta la frontera + el MCP (sin el agente todavía):
-docker compose up -d --build mcp-cuentas agentgateway
+# 1) Levanta la frontera + los MCP (sin el agente todavía):
+docker compose up -d --build mcp-cuentas mcp-tarjetas agentgateway
 
 # 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env:
 docker compose run --rm agent "¿me muestras mis cuentas?"
+docker compose run --rm agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
 ```
 
 El compose ya conecta el agente al gateway (`MANUBANK_MCP_GATEWAY_URL=http://agentgateway:3000/mcp`),
@@ -85,14 +95,19 @@ docker compose stop agentgateway
 # (repite el bloque Python: ahora E1 también devuelve 'error_origen')
 ```
 
+Para tarjetas es idéntico usando `from src.agent.clients.mcp_tarjetas_http import McpTarjetasHttp`
+y `.consultar_tarjetas(jwt_usuario=j, tipo=None)` contra la misma URL del gateway (mismo target,
+misma credencial).
+
 ### Modo local sin gateway (solo depurar el MCP)
 
 > ⚠️ Este modo **omite la frontera**: el agente habla directo con el MCP. Úsalo solo para
 > depurar el MCP de forma aislada, no para validar la arquitectura.
 
 ```bash
-# Terminal 1 — MCP por HTTP (escucha en :8000/mcp):
+# Terminal 1 — un MCP por HTTP (escucha en :8000/mcp); el de cuentas o el de tarjetas:
 MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
+#   (o: .venv/bin/python -m src.mcp_tarjetas.server)
 # Terminal 2 — agente apuntando directo al MCP (el MCP no exige credencial; la frontera se omite):
 set -a; source .env; set +a
 MANUBANK_MCP_GATEWAY_URL=http://localhost:8000 \
@@ -106,12 +121,13 @@ No requieren Claude ni red (usan dobles en memoria):
 ```bash
 .venv/bin/python -m pytest -q
 # un archivo / un caso:
-.venv/bin/python -m pytest tests/integration/test_consulta_cuentas.py
+.venv/bin/python -m pytest tests/integration/test_consulta_tarjetas.py
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **35 passed, 1 xfailed**. El `xfailed` es intencional: la prueba que valida la
-no exposición de PII fallará hasta que se remedie **SEC-001** (integrar tokenización).
+Se espera **54 passed, 2 xfailed**. Los dos `xfailed` son intencionales: las pruebas que validan
+la no exposición de PII fallarán hasta que se remedien **SEC-001** (cuentas) y **SEC-003**
+(tarjetas) integrando la tokenización.
 
 ## Lint / formato
 

@@ -43,7 +43,7 @@ def consultar_cuentas(
             contexto=None,
             operacion="consultar_cuentas",
             resultado="no_autenticado",
-            num_cuentas=0,
+            num_items=0,
             timestamp=timestamp,
         )
         return RespuestaConsulta(resultado="no_autenticado")
@@ -56,7 +56,7 @@ def consultar_cuentas(
             contexto=contexto,
             operacion="consultar_cuentas",
             resultado="error_origen",
-            num_cuentas=0,
+            num_items=0,
             timestamp=timestamp,
         )
         return RespuestaConsulta(resultado="error_origen")
@@ -70,7 +70,7 @@ def consultar_cuentas(
         contexto=contexto,
         operacion="consultar_cuentas",
         resultado=resultado,
-        num_cuentas=len(resumenes),
+        num_items=len(resumenes),
         timestamp=timestamp,
     )
 

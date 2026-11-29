@@ -13,6 +13,7 @@ class Config:
     # Integraciones
     mcp_gateway_url: str
     core_cuentas_url: str
+    core_tarjetas_url: str
     # Credencial de aplicación que el agente presenta al gateway (frontera de confianza,
     # FR-011). Distinta e independiente del JWT de usuario. Secreto: por entorno, no en código.
     gateway_app_token: str | None
@@ -35,6 +36,7 @@ def cargar_config() -> Config:
         # El agente apunta al gateway (no al MCP directamente): http://agentgateway:3000/mcp.
         mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:3000/mcp"),
         core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9000"),
+        core_tarjetas_url=os.getenv("MANUBANK_CORE_TARJETAS_URL", "http://localhost:9001"),
         gateway_app_token=os.getenv("MANUBANK_GATEWAY_APP_TOKEN"),
         jwt_secret=os.getenv("MANUBANK_JWT_SECRET"),
         jwt_algoritmo=os.getenv("MANUBANK_JWT_ALG", "HS256"),
