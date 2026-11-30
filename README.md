@@ -33,6 +33,43 @@ gateway exige una credencial de aplicación y los MCP quedan aislados en una red
 de host. Cada capacidad nueva se publica como un **target** más del mismo gateway, sin que el
 agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
 
+### Diagrama de componentes
+
+```mermaid
+flowchart LR
+    subgraph zona_llm["Zona del LLM (solo ve resúmenes)"]
+        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta"]
+    end
+
+    subgraph frontera["Frontera de confianza"]
+        gw["MCP Gateway<br/>(agentgateway)<br/>exige credencial de aplicación"]
+    end
+
+    subgraph red_interna["Red interna (sin puerto de host)"]
+        mcp_c["MCP de Cuentas<br/>src/mcp_cuentas"]
+        mcp_t["MCP de Tarjetas<br/>src/mcp_tarjetas"]
+        core["Core bancario<br/>(pertenencia por JWT del usuario)"]
+    end
+
+    subgraph red_vault["Red privada manubank-vault (nunca target del gateway)"]
+        vault["Tokenización de PII<br/>src/tokenizacion<br/>id_ref ↔ valor · TTL 15 min"]
+        redis[("Redis")]
+    end
+
+    agente -- "JWT de usuario (ligado al contexto)<br/>+ credencial de aplicación" --> gw
+    gw -- "target: cuentas" --> mcp_c
+    gw -- "target: tarjetas" --> mcp_t
+    mcp_c -- "JWT de usuario" --> core
+    mcp_t -- "JWT de usuario" --> core
+    mcp_c -- "tokeniza salida / resuelve id_ref" --> vault
+    mcp_t -- "tokeniza salida / resuelve id_ref" --> vault
+    vault --> redis
+```
+
+> El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
+> (con `id_ref` + enmascarado, no el número). El vault **no** es alcanzable por el gateway (Principio X).
+
+
 > ⚠️ **Brechas** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
 > - **SEC-001**: ✅ **Cerrada** por `008` — las cuentas ya se tokenizan (`id_ref` + enmascarado).
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
