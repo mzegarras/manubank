@@ -12,19 +12,28 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   MCP de Cuentas / Tarjetas): por movimiento, fecha, hora, glosa, moneda, **importe** (cargo/abono
   con signo) y **saldo** resultante; por defecto el **mes actual**, con opción a meses previos.
   Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md).
+- **Tokenización de PII** (servicio interno `src/tokenizacion/`): las consultas de cuentas y tarjetas
+  ya **no** devuelven el número en claro, sino una **referencia opaca** (`id_ref`) + el número
+  **enmascarado** (`mostrar`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
+  gateway— y guarda la relación `id_ref → valor` en **Redis** con vigencia de **15 min**; el valor
+  real solo lo resuelve el MCP, nunca el agente. Ver [`specs/008-tokenizacion-pii`](specs/008-tokenizacion-pii/spec.md).
 
 El agente **solo** alcanza los MCP a través del gateway (frontera de confianza, Principio IV): el
 gateway exige una credencial de aplicación y los MCP quedan aislados en una red interna sin puerto
 de host. Cada capacidad nueva se publica como un **target** más del mismo gateway, sin que el
 agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
 
-> ⚠️ **Brechas vigentes** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
-> - **SEC-001**: los datos de cuenta viajan **en claro** (sin tokenización).
+> ⚠️ **Brechas** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
+> - **SEC-001**: ✅ **Cerrada** por `008` — las cuentas ya se tokenizan (`id_ref` + enmascarado).
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
-> - **SEC-003**: los datos de tarjeta (número/PAN) viajan **en claro** (sin tokenización). Los
->   flags de compras por internet / en el extranjero no son sensibles.
+> - **SEC-003**: ✅ **Cerrada** por `008` — las tarjetas (PAN) ya se tokenizan. Los flags de compras
+>   por internet / en el extranjero no son sensibles.
 > - **SEC-004**: los movimientos viajan **en claro** (referencia de producto y **glosa**); la glosa
 >   es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca como orden.
+>   `008` no toca movimientos; además deja un **gap temporal**: sin el número en claro, el selector
+>   `numero` de movimientos queda indisponible hasta integrar tokenización en movimientos.
+> - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
+>   (se apoya en la red privada `manubank-vault`; análoga a SEC-002).
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
@@ -63,8 +72,10 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta la frontera + los MCP (sin el agente todavía):
-docker compose up -d --build mcp-cuentas mcp-tarjetas agentgateway
+# 1) Levanta la frontera + los MCP + el vault de tokenización y Redis (sin el agente todavía):
+docker compose up -d --build mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway
+#    (tokenizacion y redis viven en la red privada manubank-vault, solo alcanzable por los MCP;
+#     en Docker los MCP usan el vault REAL: MANUBANK_TOKENIZACION_FAKE=false)
 
 # 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
 #    Nota: el servicio `agent` NO se construye en el paso 1; usa --build (o `docker compose build
@@ -148,18 +159,26 @@ MANUBANK_MCP_GATEWAY_URL=http://localhost:8000 \
 
 ## Ejecutar las pruebas
 
-No requieren Claude ni red (usan dobles en memoria):
+No requieren Claude, red ni Redis (usan dobles en memoria; el vault de tokenización corre con un
+almacén en memoria y reloj inyectado):
 
 ```bash
 .venv/bin/python -m pytest -q
 # un archivo / un caso:
 .venv/bin/python -m pytest tests/integration/test_consulta_tarjetas.py
+.venv/bin/python -m pytest tests/unit/test_tokenizacion_vault.py       # lógica del vault [008]
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **88 passed, 3 xfailed**. Los tres `xfailed` son intencionales: las pruebas que validan
-la no exposición de PII fallarán hasta que se remedien **SEC-001** (cuentas), **SEC-003**
-(tarjetas) y **SEC-004** (movimientos) integrando la tokenización.
+Se espera **166 passed, 12 skipped, 1 xfailed**.
+
+- Los **12 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
+  agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia).
+- El **1 xfailed** es intencional: la prueba objetivo de **SEC-004** (movimientos en claro) seguirá
+  fallando hasta integrar la tokenización en movimientos.
+- **SEC-001** (cuentas) y **SEC-003** (tarjetas) quedaron **cerradas** por `008`: sus pruebas
+  objetivo (`tests/integration/test_sec00{1,3}_datos_en_claro.py`) ahora afirman la **no exposición**
+  y pasan.
 
 ## Lint / formato
 
