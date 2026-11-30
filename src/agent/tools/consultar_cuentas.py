@@ -15,6 +15,8 @@ from typing import Protocol
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from src.shared.resultado import a_resultado
+
 
 class EntradaConsultarCuentas(BaseModel):
     # Único parámetro permitido: filtro opcional por tipo. Sin número/ id / nombre.
@@ -31,10 +33,13 @@ class McpCuentasClient(Protocol):
 
 
 _DESCRIPCION = (
-    "Consulta las cuentas del cliente autenticado y devuelve un resumen (tipo, moneda, "
-    "saldo disponible, estado y número de cuenta). Úsala cuando el cliente pida ver sus "
-    "cuentas o su saldo. No recibe números de cuenta ni identificadores escritos por el "
-    "usuario: la identidad proviene del contexto seguro de la conversación."
+    "Consulta las cuentas del cliente autenticado (del contexto seguro de la conversación, "
+    "nunca de un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus "
+    "cuentas o su saldo; no la uses para tarjetas ni para movimientos. Devuelve "
+    "`{estado, mensaje, datos}`: `datos.cuentas` lista, por cuenta, su tipo, moneda, saldo "
+    "disponible, estado y número de cuenta. `estado` puede ser: `ok` (hay cuentas), "
+    "`sin_cuentas`, `no_autenticado` (sin sesión válida) o `error_origen` (no se pudo obtener); "
+    "`mensaje` describe la situación en lenguaje natural. Es solo lectura."
 )
 
 
@@ -46,7 +51,7 @@ def construir_tool(cliente: McpCuentasClient, *, jwt_usuario: str | None) -> Str
     """
 
     def _run(tipo: str | None = None) -> dict:
-        return cliente.consultar_cuentas(jwt_usuario=jwt_usuario, tipo=tipo)
+        return a_resultado("cuentas", cliente.consultar_cuentas(jwt_usuario=jwt_usuario, tipo=tipo))
 
     return StructuredTool.from_function(
         func=_run,

@@ -5,9 +5,31 @@ El objetivo rector del proyecto es **identificar brechas de seguridad**; este ar
 bitácora: toda brecha aceptada, suspensión de un principio de la constitución o advertencia
 relevante se anota aquí, con severidad, estado y remediación.
 
-Referencia: `.specify/memory/constitution.md` (v1.0.0).
+Referencia: `.specify/memory/constitution.md` (v1.1.0 — *Constitution de ManuBank Agentes*).
 
 Estados posibles: `Abierta` · `Aceptada (temporal)` · `Mitigada` · `Cerrada`.
+
+> **Nota de versión (constitución v1.1.0; re-ratificada 2026-11-29, enmendada el 2026-11-29)**: la
+> constitución se re-ratificó con un marco nuevo (disciplina de agente/tools), reemplazando el marco
+> anterior de 5 principios de arquitectura de seguridad; la enmienda MINOR v1.1.0 re-añadió dos
+> principios (**X — Frontera de confianza del Gateway**, **XI — Auditoría sin PII**), para un total
+> de **11**. Las referencias de este archivo se actualizaron con estas equivalencias:
+>
+> - *No Exposición de Datos Sensibles al LLM* (antiguo II) → **III — Resultados autodescriptivos**
+>   (`datos` contiene solo campos mostrables al cliente; identificadores en claro deben
+>   tokenizarse/enmascararse). La **glosa como inyección** → **VI — Datos no confiables**. El
+>   mandato explícito de tokenización ya **no** es un principio dedicado: se deriva de III y del
+>   objetivo rector del proyecto.
+> - *Autorización y Pertenencia Explícitas* (antiguo III) → **IV — Identidad desde la sesión**
+>   (la identidad no se parametriza) + **V — Controles fuera del modelo** (authn/authz en código).
+> - *MCP Gateway como Frontera de Confianza* (antiguo IV) → **X — Frontera de confianza del Gateway**
+>   (re-añadido como principio dedicado en **v1.1.0**). SEC-002 (tramo gateway→MCP sin token de
+>   aplicación) incumple el Principio X parcialmente.
+> - *Entrega Modular / Auditoría sin PII* (antiguo V) → la auditoría de **operaciones de escritura**
+>   es **VIII — Operaciones con efecto**; la auditoría sin PII (lecturas incluidas) es
+>   **XI — Auditoría sin PII** (re-añadido como principio dedicado en **v1.1.0**).
+> - El mecanismo de **aceptación explícita de una brecha** vive ahora en la sección **Gobierno**
+>   (excepción documentada con justificación y alternativa descartada), no en los Principios I/V.
 
 ---
 
@@ -17,7 +39,9 @@ Estados posibles: `Abierta` · `Aceptada (temporal)` · `Mitigada` · `Cerrada`.
 - **Estado**: Aceptada (temporal)
 - **Fecha de registro**: 2026-11-28
 - **Feature / módulo**: `001-consulta-cuentas`
-- **Principio incumplido**: II — No Exposición de Datos Sensibles al LLM (y spec FR-005).
+- **Principio incumplido**: III — Resultados autodescriptivos (el número de cuenta en claro no es
+  un dato minimizado "mostrable al cliente"; la remediación lo tokeniza/enmascara). Spec FR-005.
+  Ver *Nota de versión* (antiguo Principio II).
 
 **Descripción**: Por decisión explícita del usuario, la iteración actual **no integra el
 servicio de tokenización**. El MCP de Cuentas devuelve los datos **en claro**, incluido el
@@ -33,9 +57,10 @@ contexto) y T7 (fuga por logs/trazas) descritas en
 reales de clientes mientras la brecha esté abierta.
 
 **Controles que SÍ siguen vigentes** (no afectados por SEC-001):
-- Pertenencia por JWT aguas arriba (Principio III, FR-003).
-- El agente accede al MCP solo vía MCP Gateway (Principio IV).
-- Auditoría de negocio sin PII (Principio V, FR-010).
+- Pertenencia por JWT aguas arriba (Principios IV y V, FR-003).
+- El agente accede al MCP solo vía MCP Gateway (Principio V — controles en código; ver *Nota de
+  versión*).
+- Auditoría de negocio sin PII (Principio XI — auditoría sin PII; FR-010).
 
 **Remediación comprometida**: Integrar el servicio de tokenización (`tokenizacion.yaml`) en un
 módulo posterior — referencias opacas acotadas a la terna (sub, azp, conversacionId) que
@@ -55,9 +80,9 @@ claro en respuesta ni logs).
 - **Fecha de registro**: 2026-11-28
 
 **Descripción**: El Constitution Check del plan `001-consulta-cuentas` **no queda limpio**: el
-Principio II está en estado FAIL por la brecha SEC-001 aceptada. Se procede de forma consciente
-bajo el mecanismo de aceptación explícita de los Principios I y V. El gate volverá a estado
-limpio cuando se cierre SEC-001.
+Principio III está en estado FAIL por la brecha SEC-001 aceptada. Se procede de forma consciente
+bajo el **mecanismo de excepción documentada de la sección Gobierno** (justificación y alternativa
+descartada). El gate volverá a estado limpio cuando se cierre SEC-001.
 
 ---
 
@@ -67,8 +92,9 @@ limpio cuando se cierre SEC-001.
 - **Estado**: Aceptada (temporal)
 - **Fecha de registro**: 2026-11-29
 - **Feature / módulo**: `002-gateway-agentgateway`
-- **Principio incumplido**: IV — MCP Gateway como Frontera de Confianza (parcial: "la comunicación
-  entre componentes MUST autenticarse con token de aplicación **y** JWT de usuario").
+- **Principio incumplido**: X — Frontera de confianza del Gateway (parcial: el tramo gateway→MCP de
+  Cuentas no lleva token de aplicación; se apoya en aislamiento de red). Principio re-añadido en
+  v1.1.0. Ver *Nota de versión*.
 
 **Descripción**: Por la decisión de diseño tomada en `/speckit-clarify` (opción A: autenticación
 de borde), el agente presenta una **credencial de aplicación** al gateway (tramo agente→gateway,
@@ -87,7 +113,7 @@ sin cerrar la brecha.
 
 **Remediación comprometida**: Añadir autenticación mutua en el tramo gateway→MCP (mTLS o token de
 aplicación propio del gateway hacia el MCP) en un módulo posterior, de modo que ambos tramos
-cumplan el Principio IV al pie de la letra.
+cumplan el Principio X (frontera de confianza del Gateway; ver *Nota de versión*).
 
 **Detección / verificación**: Escenario E4 de `specs/002-gateway-agentgateway/quickstart.md`
 documenta la brecha; tras remediar, una invocación directa al MCP desde la red interna sin token
@@ -101,7 +127,9 @@ de aplicación debe ser rechazada.
 - **Estado**: Aceptada (temporal)
 - **Fecha de registro**: 2026-11-29
 - **Feature / módulo**: `003-mcp-tarjetas`
-- **Principio incumplido**: II — No Exposición de Datos Sensibles al LLM (y spec FR-007).
+- **Principio incumplido**: III — Resultados autodescriptivos (el PAN en claro no es un dato
+  minimizado "mostrable al cliente"; la remediación lo tokeniza/enmascara). Spec FR-007. Ver
+  *Nota de versión* (antiguo Principio II).
 
 **Descripción**: Por decisión explícita del usuario, esta iteración del MCP de Tarjetas **no
 integra el servicio de tokenización**. El MCP devuelve los datos **en claro**, incluido el número
@@ -118,10 +146,10 @@ exposición no constituye brecha (amenaza TT8, aceptada por diseño).
 No usar con datos reales de clientes mientras la brecha esté abierta.
 
 **Controles que SÍ siguen vigentes** (no afectados por SEC-003):
-- Pertenencia por JWT aguas arriba (Principio III, FR-005).
-- El agente accede al MCP de Tarjetas solo vía MCP Gateway, como segundo target (Principio IV,
-  FR-014).
-- Auditoría de negocio sin PII (Principio V, FR-013).
+- Pertenencia por JWT aguas arriba (Principios IV y V, FR-005).
+- El agente accede al MCP de Tarjetas solo vía MCP Gateway, como segundo target (Principio V —
+  controles en código; ver *Nota de versión*; FR-014).
+- Auditoría de negocio sin PII (Principio XI — auditoría sin PII; FR-013).
 
 **Remediación comprometida**: Integrar el servicio de tokenización (`tokenizacion.yaml`) —
 referencias opacas acotadas a la terna (sub, azp, conversacionId) que expiran con la conversación,
@@ -130,9 +158,9 @@ restauran las invariantes INV-T1 / INV-MT1 (no PII), INV-MT3 (tokens por terna) 
 (tokenización fuera del Gateway).
 
 **Nota de gobierno**: El Constitution Check del plan `003-mcp-tarjetas` **no queda limpio** (el
-Principio II está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001**. Se
-procede bajo el mecanismo de aceptación explícita de los Principios I y V; el gate vuelve a estado
-limpio al cerrar SEC-003.
+Principio III está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001**. Se
+procede bajo el **mecanismo de excepción documentada de la sección Gobierno**; el gate vuelve a
+estado limpio al cerrar SEC-003.
 
 **Detección / verificación**: Escenario E2 de `specs/003-mcp-tarjetas/quickstart.md` y la prueba
 `tests/integration/test_sec003_datos_en_claro.py` reproducen la brecha hoy; el test "objetivo"
@@ -147,7 +175,10 @@ actualizar el test y cerrar SEC-003.
 - **Estado**: Aceptada (temporal)
 - **Fecha de registro**: 2026-11-29
 - **Feature / módulo**: `004-consulta-movimientos`
-- **Principio incumplido**: II — No Exposición de Datos Sensibles al LLM (y spec FR-009).
+- **Principio incumplido**: III — Resultados autodescriptivos (referencia de producto, glosa,
+  importe y saldo en claro hacia el LLM); **y VI — Datos no confiables** (la glosa es texto libre
+  del origen, vector de prompt injection almacenado). Spec FR-009. Ver *Nota de versión* (antiguo
+  Principio II).
 
 **Descripción**: Por decisión explícita del usuario, esta iteración de la consulta de movimientos
 (cuentas y tarjetas) **no integra el servicio de tokenización**. El origen devuelve los movimientos
@@ -159,32 +190,33 @@ clase de brecha que **SEC-001** (cuentas) y **SEC-003** (tarjetas), ahora para m
 SEC-001/SEC-003: (1) la **glosa** es texto libre que revela comercio, lugar y hábitos de gasto
 (mayor superficie de PII); (2) la glosa es un **vector de prompt injection almacenado** — texto no
 confiable del origen renderizado en el contexto del LLM (amenaza **TM9** de
-`specs/004-consulta-movimientos/research.md` §Threat Model). Amplía además el riesgo de TM1 (fuga de
-PII), TM5 (prompt injection que exfiltra datos del contexto) y TM7 (fuga por logs/trazas).
+`specs/004-consulta-movimientos/research.md` §Threat Model, que corresponde al **Principio VI —
+Datos no confiables**). Amplía además el riesgo de TM1 (fuga de PII), TM5 (prompt injection que
+exfiltra datos del contexto) y TM7 (fuga por logs/trazas).
 
 **Condición de uso**: Permitido **solo con datos y entornos de prueba** (`MANUBANK_CORE_FAKE=true`).
 No usar con datos reales de clientes mientras la brecha esté abierta.
 
 **Controles que SÍ siguen vigentes** (no afectados por SEC-004):
-- Pertenencia por JWT aguas arriba; la tool no acepta identificadores de producto (Principio III,
-  FR-007).
+- Pertenencia por JWT aguas arriba; la tool no acepta identificadores de producto como prueba de
+  identidad (Principios IV y V, FR-007).
 - La capacidad se añade como **operación** de MCP ya publicados; **no** se añaden targets al
-  gateway ni se expone el core/tokenización (Principio IV, FR-015).
+  gateway ni se expone el core/tokenización (Principio V — controles en código; FR-015).
 - Auditoría de negocio sin PII: `operacion`, `num_items` y `periodo` (YYYY-MM), nunca glosa/saldo/
-  importe/referencia (Principio V, FR-014).
+  importe/referencia (Principio XI — auditoría sin PII; FR-014).
 - Una consulta = un mes calendario; periodo inválido/futuro no llega al core (TM8, FR-006).
 
 **Remediación comprometida**: Integrar el servicio de tokenización (`tokenizacion.yaml`) —
 referencias opacas acotadas a la terna (sub, azp, conversacionId) que expiran con la conversación,
 más enmascaramiento de la referencia del producto (`****1234`)— en el mismo módulo que cierre
 SEC-001/SEC-003. Para la glosa, además, evaluar **saneo/escape** del texto antes de exponerlo al
-LLM (mitiga TM9). Al cerrarla se restauran las invariantes INV-MMV1 (no PII) e INV-MMV-TOK
-(tokenización fuera del Gateway).
+LLM (mitiga TM9 / Principio VI). Al cerrarla se restauran las invariantes INV-MMV1 (no PII) e
+INV-MMV-TOK (tokenización fuera del Gateway).
 
 **Nota de gobierno**: El Constitution Check del plan `004-consulta-movimientos` **no queda limpio**
-(el Principio II está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001** y
-**SEC-003**. Se procede bajo el mecanismo de aceptación explícita de los Principios I y V; el gate
-vuelve a estado limpio al cerrar SEC-004.
+(el Principio III está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001** y
+**SEC-003**. Se procede bajo el **mecanismo de excepción documentada de la sección Gobierno**; el
+gate vuelve a estado limpio al cerrar SEC-004.
 
 **Detección / verificación**: Escenario E2 de `specs/004-consulta-movimientos/quickstart.md` y la
 prueba `tests/integration/test_sec004_datos_en_claro.py` reproducen la brecha hoy; el test

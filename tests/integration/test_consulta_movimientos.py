@@ -21,10 +21,10 @@ def test_e1_movimientos_cuenta_mes_actual(core_demo_movimientos_cuenta):
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
     campos = {"numero_cuenta", "fecha", "hora", "glosa", "moneda", "importe", "saldo"}
-    assert all(campos <= set(m) for m in salida["movimientos"])
+    assert all(campos <= set(m) for m in salida["datos"]["movimientos"])
 
 
 def test_e5_periodo_sin_movimientos(core_demo_movimientos_cuenta):
@@ -33,8 +33,8 @@ def test_e5_periodo_sin_movimientos(core_demo_movimientos_cuenta):
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({"anio": 2026, "mes": 9})  # septiembre sin movimientos
-    assert salida["resultado"] == "sin_movimientos"
-    assert salida["movimientos"] == []
+    assert salida["estado"] == "sin_movimientos"
+    assert salida["datos"]["movimientos"] == []
 
 
 def test_e6_pertenencia_no_devuelve_terceros(core_demo_movimientos_cuenta):
@@ -45,16 +45,16 @@ def test_e6_pertenencia_no_devuelve_terceros(core_demo_movimientos_cuenta):
     salida_b = construir_tool(
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-002")
     ).invoke({})
-    assert salida_a["resultado"] == "ok"
-    assert salida_b["resultado"] == "sin_movimientos"
-    assert salida_b["movimientos"] == []
+    assert salida_a["estado"] == "ok"
+    assert salida_b["estado"] == "sin_movimientos"
+    assert salida_b["datos"]["movimientos"] == []
 
 
 def test_e7_sin_autenticacion(core_demo_movimientos_cuenta):
     """E7: sin JWT válido → no_autenticado y no se consulta."""
     tool = construir_tool(McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=None)
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
+    assert salida["estado"] == "no_autenticado"
 
 
 def test_e3_movimientos_tarjeta_mes_actual(core_demo_movimientos_tarjeta):
@@ -63,10 +63,10 @@ def test_e3_movimientos_tarjeta_mes_actual(core_demo_movimientos_tarjeta):
         McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
-    assert all("numero_tarjeta" in m for m in salida["movimientos"])
-    assert all("numero_cuenta" not in m for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
+    assert all("numero_tarjeta" in m for m in salida["datos"]["movimientos"])
+    assert all("numero_cuenta" not in m for m in salida["datos"]["movimientos"])
 
 
 def test_e9_fallo_de_origen():
@@ -81,4 +81,4 @@ def test_e9_fallo_de_origen():
 
     tool = construir_tool(McpClientFake(CoreFalla()), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "error_origen"
+    assert salida["estado"] == "error_origen"

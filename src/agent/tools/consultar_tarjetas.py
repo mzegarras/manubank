@@ -15,6 +15,8 @@ from typing import Protocol
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from src.shared.resultado import a_resultado
+
 
 class EntradaConsultarTarjetas(BaseModel):
     # Único parámetro permitido: filtro opcional por tipo. Sin número/ id / nombre.
@@ -31,12 +33,14 @@ class McpTarjetasClient(Protocol):
 
 
 _DESCRIPCION = (
-    "Consulta las tarjetas del cliente autenticado y devuelve un resumen (tipo, marca, "
-    "moneda, estado y número de tarjeta) e indica, por tarjeta, si las compras por internet "
-    "y las compras en el extranjero están habilitadas o deshabilitadas. Úsala cuando el "
-    "cliente pida ver sus tarjetas o pregunte por esos permisos. No recibe números de tarjeta "
-    "ni identificadores escritos por el usuario: la identidad proviene del contexto seguro de "
-    "la conversación. Es solo lectura: no activa ni desactiva nada."
+    "Consulta las tarjetas del cliente autenticado (del contexto seguro de la conversación, "
+    "nunca de un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus "
+    "tarjetas o pregunte por esos permisos; no la uses para cuentas ni movimientos. Devuelve "
+    "`{estado, mensaje, datos}`: `datos.tarjetas` lista, por tarjeta, tipo, marca, moneda, "
+    "estado, número de tarjeta y, para las compras por internet y en el extranjero, su estado "
+    "ya resuelto como 'habilitada', 'deshabilitada' o 'no disponible' (no informado). `estado` "
+    "puede ser: `ok`, `sin_tarjetas`, `no_autenticado` o `error_origen`. Es solo lectura: no "
+    "activa ni desactiva nada."
 )
 
 
@@ -48,7 +52,9 @@ def construir_tool(cliente: McpTarjetasClient, *, jwt_usuario: str | None) -> St
     """
 
     def _run(tipo: str | None = None) -> dict:
-        return cliente.consultar_tarjetas(jwt_usuario=jwt_usuario, tipo=tipo)
+        return a_resultado(
+            "tarjetas", cliente.consultar_tarjetas(jwt_usuario=jwt_usuario, tipo=tipo)
+        )
 
     return StructuredTool.from_function(
         func=_run,
