@@ -1,22 +1,47 @@
 # Python
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
 .venv/
 venv/
+env/
+ENV/
 dist/
 build/
 *.egg-info/
+.eggs/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.cache/
+*.so
 
 # Entorno / secretos — NUNCA versionar (Principio: manejo de secretos)
 .env
 .env.*
+!.env.example
 *.key
 *.pem
+
+# Redis (vault de tokenización) — volcados locales
+dump.rdb
+*.rdb
+
+# Logs (auditoría estructurada / ejecución local)
+*.log
+logs/
 
 # SO / editor
 .DS_Store
 .idea/
 .vscode/
+
+# Claude Code — ajustes/estado local, no versionar (se mantienen skills y settings.json compartidos)
+.claude/settings.local.json
+.claude/*.local.json
+.claude/.credentials.json
+CLAUDE.local.md

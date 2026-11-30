@@ -11,7 +11,17 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
 - **Consulta de movimientos** (`consultar_movimientos_cuenta` / `consultar_movimientos_tarjeta` →
   MCP de Cuentas / Tarjetas): por movimiento, fecha, hora, glosa, moneda, **importe** (cargo/abono
   con signo) y **saldo** resultante; por defecto el **mes actual**, con opción a meses previos.
-  Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md).
+  Se puede acotar a un producto concreto mediante un **selector opcional**: el MCP valida la
+  **pertenencia** aguas arriba con el JWT y, si el producto es ajeno o inexistente, responde
+  `no_pertenece` de forma **indistinguible** (anti-enumeración). El selector ya **no es el número
+  en claro**, sino el **`id_ref` opaco** devuelto por una consulta previa de cuentas/tarjetas, que
+  el MCP resuelve contra el vault (nunca el agente). Los resultados se **ordenan por recencia** y se
+  muestran los **10 más recientes**, con opción a **ver el resto** (continuación por `desde`); si no
+  se indica el mes, el agente **confirma** el periodo asumido.
+  Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md),
+  [`005-movimientos-pertenencia`](specs/005-movimientos-pertenencia/spec.md),
+  [`007-movimientos-paginacion`](specs/007-movimientos-paginacion/spec.md) y
+  [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md).
 - **Tokenización de PII** (servicio interno `src/tokenizacion/`): las consultas de cuentas y tarjetas
   ya **no** devuelven el número en claro, sino una **referencia opaca** (`id_ref`) + el número
   **enmascarado** (`mostrar`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
@@ -28,10 +38,11 @@ agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](spe
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
 > - **SEC-003**: ✅ **Cerrada** por `008` — las tarjetas (PAN) ya se tokenizan. Los flags de compras
 >   por internet / en el extranjero no son sensibles.
-> - **SEC-004**: los movimientos viajan **en claro** (referencia de producto y **glosa**); la glosa
->   es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca como orden.
->   `008` no toca movimientos; además deja un **gap temporal**: sin el número en claro, el selector
->   `numero` de movimientos queda indisponible hasta integrar tokenización en movimientos.
+> - **SEC-004**: la **salida** de movimientos viaja **en claro** (referencia de producto y **glosa**);
+>   la glosa es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca
+>   como orden. `009` tokenizó el **selector de entrada** (ahora `id_ref`, cerrando el gap temporal
+>   que había dejado `008`), pero la **salida** sigue en claro: la brecha permanece **abierta** hasta
+>   tokenizar la salida de movimientos y **sanear la glosa**.
 > - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
 >   (se apoya en la red privada `manubank-vault`; análoga a SEC-002).
 
@@ -170,7 +181,7 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **166 passed, 12 skipped, 1 xfailed**.
+Se espera **168 passed, 12 skipped, 1 xfailed**.
 
 - Los **12 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia).
