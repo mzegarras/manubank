@@ -1,0 +1,96 @@
+"""Cliente transversal del servicio de tokenización (`[008]`).
+
+Lo usan los MCP (Cuentas, Tarjetas, y futuros) para tokenizar/resolver valores sensibles contra el
+vault interno. El servicio NO pasa por el MCP Gateway (Principio X): es una llamada directa por red
+privada. Simétrico al patrón core (`CoreCuentasHttp`/`CoreCuentasFake`):
+
+- `ClienteTokenizacion`: Protocolo que consumen los handlers.
+- `TokenizacionHttp`: implementación real (httpx) contra el servicio.
+- `TokenizacionNoDisponible`: fallo de red/servicio ⇒ el MCP lo mapea a `error_origen` (NUNCA
+  devuelve el valor en claro como alternativa, FR-026).
+
+El `TokenizacionFake` (en memoria, para pruebas y modo fake) vive en `src/tokenizacion/cliente_fake.py`.
+Los DTO son planos a propósito, para no acoplar `shared` a los modelos pydantic del servicio.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class TokenizacionNoDisponible(Exception):
+    """El servicio de tokenización no respondió o devolvió error ⇒ `error_origen` en el MCP."""
+
+
+@dataclass(frozen=True)
+class Tokenizado:
+    id_ref: str
+    mostrar: str
+
+
+class ClienteTokenizacion(Protocol):
+    def emitir(self, *, jwt_usuario: str | None, tipo: str, valores: list[str]) -> list[Tokenizado]:
+        """Tokeniza una lista de valores del mismo tipo; devuelve id_ref+mostrar en el mismo orden."""
+        ...
+
+    def resolver(self, *, jwt_usuario: str | None, tipo: str, id_refs: list[str]) -> list[str]:
+        """Resuelve id_ref a su valor original (uso interno del MCP, nunca al agente)."""
+        ...
+
+
+class TokenizacionHttp:
+    """Cliente real contra el servicio de tokenización por red privada (httpx)."""
+
+    def __init__(
+        self, base_url: str, *, app_token: str | None = None, timeout: float = 5.0
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._app_token = app_token
+        self._timeout = timeout
+
+    def _headers(self, jwt_usuario: str | None) -> dict[str, str]:
+        headers = {"X-User-Token": jwt_usuario or ""}
+        if self._app_token:
+            headers["Authorization"] = f"Bearer {self._app_token}"
+        return headers
+
+    def emitir(self, *, jwt_usuario: str | None, tipo: str, valores: list[str]) -> list[Tokenizado]:
+        import httpx
+
+        cuerpo = {
+            "items": [{"ref": str(i), "tipo": tipo, "valor": v} for i, v in enumerate(valores)]
+        }
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/v1/tokens",
+                headers=self._headers(jwt_usuario),
+                json=cuerpo,
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            datos = resp.json()
+        except Exception as exc:
+            raise TokenizacionNoDisponible(str(exc)) from exc
+        por_ref = {item["ref"]: item for item in datos["items"]}
+        return [
+            Tokenizado(id_ref=por_ref[str(i)]["id_ref"], mostrar=por_ref[str(i)]["mostrar"])
+            for i in range(len(valores))
+        ]
+
+    def resolver(self, *, jwt_usuario: str | None, tipo: str, id_refs: list[str]) -> list[str]:
+        import httpx
+
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/v1/tokens/resolve",
+                headers=self._headers(jwt_usuario),
+                json={"tipo": tipo, "tokens": id_refs},
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            datos = resp.json()
+        except Exception as exc:
+            raise TokenizacionNoDisponible(str(exc)) from exc
+        por_token = {item["token"]: item["valor"] for item in datos["items"]}
+        return [por_token[t] for t in id_refs]

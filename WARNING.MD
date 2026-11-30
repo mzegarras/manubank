@@ -36,9 +36,17 @@ Estados posibles: `Abierta` · `Aceptada (temporal)` · `Mitigada` · `Cerrada`.
 ## SEC-001 — Datos de cuenta en claro hacia el LLM
 
 - **Severidad**: Alta
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** (remediada en `008-tokenizacion-pii`, 2026-11-29)
 - **Fecha de registro**: 2026-11-28
-- **Feature / módulo**: `001-consulta-cuentas`
+- **Fecha de cierre**: 2026-11-29
+- **Feature / módulo**: `001-consulta-cuentas` → cerrada por `008-tokenizacion-pii`
+
+> **Cierre [008]**: el MCP de Cuentas ahora **tokeniza** el número contra el vault interno antes de
+> construir la vista; `ResumenCuenta` expone `id_ref` (referencia opaca) + `mostrar` (enmascarado) y
+> **ya no** el número en claro. La prueba objetivo `tests/integration/test_sec001_datos_en_claro.py`
+> (antes `xfail`) ahora afirma la no exposición y pasa. El Constitution gate del Principio III queda
+> limpio para esta capacidad (ver **SEC-GATE-001**, que decae con este cierre).
+
 - **Principio incumplido**: III — Resultados autodescriptivos (el número de cuenta en claro no es
   un dato minimizado "mostrable al cliente"; la remediación lo tokeniza/enmascara). Spec FR-005.
   Ver *Nota de versión* (antiguo Principio II).
@@ -124,9 +132,16 @@ de aplicación debe ser rechazada.
 ## SEC-003 — Datos de tarjeta en claro hacia el LLM
 
 - **Severidad**: Alta
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** (remediada en `008-tokenizacion-pii`, 2026-11-29)
 - **Fecha de registro**: 2026-11-29
-- **Feature / módulo**: `003-mcp-tarjetas`
+- **Fecha de cierre**: 2026-11-29
+- **Feature / módulo**: `003-mcp-tarjetas` → cerrada por `008-tokenizacion-pii`
+
+> **Cierre [008]**: el MCP de Tarjetas ahora **tokeniza** el PAN; `ResumenTarjeta` expone `id_ref` +
+> `mostrar` (`**** 1234`) y **ya no** el PAN en claro (los flags siguen expuestos, no son PII). La
+> prueba objetivo `tests/integration/test_sec003_datos_en_claro.py` (antes `xfail`) ahora afirma la
+> no exposición y pasa. El Constitution gate del Principio III queda limpio para esta capacidad.
+
 - **Principio incumplido**: III — Resultados autodescriptivos (el PAN en claro no es un dato
   minimizado "mostrable al cliente"; la remediación lo tokeniza/enmascara). Spec FR-007. Ver
   *Nota de versión* (antiguo Principio II).
@@ -241,7 +256,51 @@ dato (referencia, glosa, importe, saldo) sigue viajando en claro. El nuevo pará
 abre brecha nueva**; la continuación revalida la pertenencia de 005 en cada llamada. La auditoría de
 la continuación mantiene `num_items`/`periodo` sin PII. Misma condición de uso y misma remediación.
 
+**Nota aditiva [008] — `008-tokenizacion-pii`**: la feature 008 **cierra SEC-001 y SEC-003** pero
+**NO** toca movimientos: SEC-004 **sigue Abierta**. Por decisión del `/speckit-clarify` de 008
+(alcance "cuentas y tarjetas"), la integración de tokenización en las tools de movimientos y el
+**saneo de la glosa** (TM9 / Principio VI) quedan para un feature de seguimiento. Además, como
+`consultar_cuentas`/`consultar_tarjetas` dejan de devolver el número en claro, el agente ya **no
+dispone** de ese número para usarlo como selector `numero` en movimientos (feature 005): hasta que se
+integre tokenización en movimientos, **seleccionar un producto por número en movimientos queda
+indisponible** (gap funcional temporal aceptado); consultar movimientos sin selector sigue
+funcionando. El servicio de tokenización ya está disponible para esa integración futura.
+
 ---
+
+## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-11-29
+- **Feature / módulo**: `008-tokenizacion-pii`
+- **Principio incumplido**: X — Frontera de confianza del Gateway (parcial, en la autenticación
+  **entre servicios** internos: el tramo MCP→vault no verifica criptográficamente el token de
+  aplicación). Misma clase que **SEC-002** (tramo gateway→MCP).
+
+**Descripción**: El servicio de tokenización autoriza por **scope de tipo** sobre el token de
+aplicación del MCP llamador (`tokens:{tipo}:{emitir|resolver}`). En el entorno de prueba actual **no
+hay authorization server** que emita/firme ese token, por lo que el servicio funciona en **modo
+relajado**: si el token no declara scopes, no se exige scope y se confía en el **aislamiento de red**
+(red privada `manubank-vault`, sin puerto de host, inalcanzable desde el agente y el Gateway). El
+JWT de usuario sí se valida y la partición por terna (sub, azp, conversacionId) se mantiene.
+
+**Impacto**: Si un atacante colocase una carga dentro de `manubank-vault`, podría emitir/resolver sin
+presentar un token de aplicación con scope (seguiría necesitando un JWT de usuario válido y solo
+accedería a la partición de esa terna). El radio queda acotado por el aislamiento de red.
+
+**Condición de uso**: Aceptable en esta iteración y en entorno de prueba. No apto para producción sin
+cerrar la brecha.
+
+**Remediación comprometida**: Introducir un authorization server interno (client-credentials) que
+emita tokens de aplicación firmados con scopes por MCP, y verificar firma/audiencia/scope en el vault
+(más mTLS entre servicios), de modo que el tramo MCP→vault cumpla el Principio X. Es análoga y
+complementaria a la remediación de **SEC-002**.
+
+**Detección / verificación**: El servicio aplica scope **solo** si el token los declara
+(`tests/unit/test_tokenizacion_vault.py::test_inv_t11_scope_por_tipo` fija el helper); el aislamiento
+de red se verifica en el escenario B de `specs/008-tokenizacion-pii/quickstart.md` (el vault no es
+alcanzable desde el agente ni es target del Gateway).
 
 <!--
 Plantilla para nuevas entradas:

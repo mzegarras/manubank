@@ -26,9 +26,11 @@ def test_inv_t2_solo_tarjetas_del_contexto(core_demo_tarjetas):
     salida = tool.invoke({})
     assert salida["estado"] == "ok"
     assert salida["mensaje"]
-    assert all(
-        t["numero_tarjeta"].startswith(("4111", "5500")) for t in salida["datos"]["tarjetas"]
-    )
+    # [008] INV-A1: sin PAN en claro; cada tarjeta expone id_ref opaco + mostrar enmascarado.
+    for t in salida["datos"]["tarjetas"]:
+        assert "numero_tarjeta" not in t
+        assert t["id_ref"].startswith("card_")
+        assert t["mostrar"].startswith("**** ")
 
 
 def test_inv_t3_sin_contexto_no_autenticado(core_demo_tarjetas):

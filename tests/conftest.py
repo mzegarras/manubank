@@ -25,6 +25,7 @@ from src.mcp_tarjetas.models import (
     Tarjeta,
     TipoTarjeta,
 )
+from src.tokenizacion.cliente_fake import TokenizacionFake
 
 TS = "2026-11-28T12:00:00+00:00"  # timestamp fijo para auditoría determinista
 # [004] Reloj fijo inyectado: el "mes actual" de las pruebas es 2026-11.
@@ -133,16 +134,22 @@ def core_demo_movimientos_cuenta() -> CoreCuentasFake:
 
 
 class McpClientFake:
-    """Doble del MCP de Cuentas: ejecuta el handler real con un core en memoria."""
+    """Doble del MCP de Cuentas: ejecuta el handler real con un core en memoria.
+
+    [008] Inyecta un `TokenizacionFake` (vault en memoria, reloj fijo) para que el handler tokenice
+    igual que en producción; así la salida lleva `id_ref` + `mostrar` y no el número en claro.
+    """
 
     def __init__(self, core: CoreCuentasFake) -> None:
         self._core = core
+        self._tokenizador = TokenizacionFake(ahora=AHORA)
 
     def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
         respuesta = consultar_cuentas(
             jwt_usuario=jwt_usuario,
             tipo=TipoCuenta(tipo) if tipo else None,
             core=self._core,
+            tokenizador=self._tokenizador,
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             timestamp=TS,
@@ -298,16 +305,21 @@ def core_demo_movimientos_tarjeta() -> CoreTarjetasFake:
 
 
 class McpTarjetasClientFake:
-    """Doble del MCP de Tarjetas: ejecuta el handler real con un core en memoria."""
+    """Doble del MCP de Tarjetas: ejecuta el handler real con un core en memoria.
+
+    [008] Inyecta un `TokenizacionFake` para tokenizar el PAN como en producción (id_ref + mostrar).
+    """
 
     def __init__(self, core: CoreTarjetasFake) -> None:
         self._core = core
+        self._tokenizador = TokenizacionFake(ahora=AHORA)
 
     def consultar_tarjetas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
         respuesta = consultar_tarjetas(
             jwt_usuario=jwt_usuario,
             tipo=TipoTarjeta(tipo) if tipo else None,
             core=self._core,
+            tokenizador=self._tokenizador,
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             timestamp=TS,

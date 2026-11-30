@@ -1,13 +1,15 @@
 """Handler de la operación `consultar_cuentas` del MCP de Cuentas (T015).
 
-Orden de procesamiento según contracts/mcp-cuentas.consultar_cuentas.md:
+Orden de procesamiento según contracts/mcp-cuentas.consultar_cuentas.md (actualizado [008]):
   1. validar JWT (contexto de seguridad)
   2. consultar el core CON el JWT del usuario (solo cuentas del sub)
-  3. construir ResumenCuenta[] EN CLARO (SEC-001)
-  4. auditar (sin PII)
-  5. devolver resultado
+  3. TOKENIZAR el número de cada cuenta contra el vault (id_ref + mostrar) — [008]
+  4. construir ResumenCuenta[] con id_ref + mostrar (ya NO en claro, SEC-001 cerrada)
+  5. auditar (sin PII)
+  6. devolver resultado
 
-Resultado ∈ {ok, sin_cuentas, no_autenticado, error_origen}.
+Resultado ∈ {ok, sin_cuentas, no_autenticado, error_origen}. Si el vault falla ⇒ error_origen,
+NUNCA se devuelve el número en claro como alternativa (FR-026 / INV-M4).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from src.mcp_cuentas.clients.core_cuentas import CoreCuentasClient, CoreNoDispon
 from src.mcp_cuentas.models import ResumenCuenta, TipoCuenta
 from src.shared import auditoria
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.tokenizacion_cliente import ClienteTokenizacion, TokenizacionNoDisponible
 
 
 @dataclass(frozen=True)
@@ -31,6 +34,7 @@ def consultar_cuentas(
     jwt_usuario: str | None,
     tipo: TipoCuenta | None,
     core: CoreCuentasClient,
+    tokenizador: ClienteTokenizacion,
     jwt_secret: str | None,
     jwt_algoritmo: str,
     timestamp: str,
@@ -61,11 +65,33 @@ def consultar_cuentas(
         )
         return RespuestaConsulta(resultado="error_origen")
 
-    # 3. Construir la vista expuesta (SEC-001: datos en claro).
-    resumenes = [ResumenCuenta.desde_cuenta(c) for c in cuentas]
+    # 3. Tokenizar el número de cada cuenta contra el vault (lote atómico). Fallo ⇒ error_origen,
+    #    nunca el número en claro (INV-M4 / FR-026). Sin cuentas no se tokeniza nada.
+    if cuentas:
+        try:
+            tokenizados = tokenizador.emitir(
+                jwt_usuario=jwt_usuario, tipo="cuenta", valores=[c.numero_cuenta for c in cuentas]
+            )
+        except TokenizacionNoDisponible:
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_cuentas",
+                resultado="error_origen",
+                num_items=0,
+                timestamp=timestamp,
+            )
+            return RespuestaConsulta(resultado="error_origen")
+    else:
+        tokenizados = []
+
+    # 4. Construir la vista expuesta con id_ref + mostrar (SEC-001 cerrada).
+    resumenes = [
+        ResumenCuenta.desde_cuenta(c, id_ref=t.id_ref, mostrar=t.mostrar)
+        for c, t in zip(cuentas, tokenizados)
+    ]
     resultado: auditoria.Resultado = "ok" if resumenes else "sin_cuentas"
 
-    # 4. Auditar en todos los caminos, sin PII (INV-M5).
+    # 5. Auditar en todos los caminos, sin PII (INV-M5).
     auditoria.registrar(
         contexto=contexto,
         operacion="consultar_cuentas",
@@ -74,5 +100,5 @@ def consultar_cuentas(
         timestamp=timestamp,
     )
 
-    # 5. Devolver.
+    # 6. Devolver.
     return RespuestaConsulta(resultado=resultado, cuentas=resumenes)

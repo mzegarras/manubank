@@ -52,14 +52,15 @@ def test_e3_reporta_flags_por_tarjeta_sin_mezclar():
     )
     salida = _tool(core).invoke({})
     assert salida["estado"] == "ok"
-    por_numero = {t["numero_tarjeta"]: t for t in salida["datos"]["tarjetas"]}
+    # [008] El PAN ya no viaja en claro; se identifica cada tarjeta por su número enmascarado.
+    por_mostrar = {t["mostrar"]: t for t in salida["datos"]["tarjetas"]}
 
     # [006] Principio VII: los flags llegan ya normalizados a texto desde la tool.
-    t1 = por_numero["4111-0000-0000-0001"]
+    t1 = por_mostrar["**** 0001"]
     assert (t1["compras_internet"], t1["compras_extranjero"]) == ("habilitada", "deshabilitada")
 
-    t2 = por_numero["4111-0000-0000-0002"]
+    t2 = por_mostrar["**** 0002"]
     assert (t2["compras_internet"], t2["compras_extranjero"]) == ("deshabilitada", "deshabilitada")
 
-    t3 = por_numero["4111-0000-0000-0003"]
+    t3 = por_mostrar["**** 0003"]
     assert (t3["compras_internet"], t3["compras_extranjero"]) == ("habilitada", "no disponible")

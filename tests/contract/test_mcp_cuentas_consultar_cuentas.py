@@ -11,6 +11,7 @@ import logging
 
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreNoDisponible
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
+from src.tokenizacion.cliente_fake import TokenizacionFake
 from tests.conftest import TS, emitir_jwt
 
 
@@ -19,6 +20,7 @@ def _consultar(core, sub, **kw):
         jwt_usuario=emitir_jwt(sub),
         tipo=None,
         core=core,
+        tokenizador=TokenizacionFake(),
         jwt_secret=None,
         jwt_algoritmo="HS256",
         timestamp=TS,
@@ -30,7 +32,11 @@ def test_inv_m2_pertenencia_por_jwt(core_demo: CoreCuentasFake):
     # El sub del JWT determina las cuentas; no hay parámetro de identidad.
     r1 = _consultar(core_demo, "cli-001")
     assert r1.resultado == "ok"
-    assert {c.numero_cuenta for c in r1.cuentas} == {"0011-2233-4455-1234"}
+    # [008] INV-M3: la vista NO lleva el número en claro; lleva id_ref opaco + mostrar (últimos 4).
+    assert len(r1.cuentas) == 1
+    assert not hasattr(r1.cuentas[0], "numero_cuenta")
+    assert r1.cuentas[0].id_ref.startswith("acct_")
+    assert r1.cuentas[0].mostrar == "*** 1234"
 
     r2 = _consultar(core_demo, "cli-002")
     assert r2.resultado == "sin_cuentas"
