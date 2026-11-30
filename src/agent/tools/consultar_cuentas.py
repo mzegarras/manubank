@@ -27,8 +27,7 @@ class EntradaConsultarCuentas(BaseModel):
 class McpCuentasClient(Protocol):
     """Cliente del MCP de Cuentas (a través del Gateway)."""
 
-    def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
-        ...
+    def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict: ...
 
 
 _DESCRIPCION = (

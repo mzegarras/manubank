@@ -141,6 +141,58 @@ actualizar el test y cerrar SEC-003.
 
 ---
 
+## SEC-004 — Datos de movimientos en claro hacia el LLM (incl. glosa como vector de inyección)
+
+- **Severidad**: Alta
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-11-29
+- **Feature / módulo**: `004-consulta-movimientos`
+- **Principio incumplido**: II — No Exposición de Datos Sensibles al LLM (y spec FR-009).
+
+**Descripción**: Por decisión explícita del usuario, esta iteración de la consulta de movimientos
+(cuentas y tarjetas) **no integra el servicio de tokenización**. El origen devuelve los movimientos
+**en claro**: referencia del producto (número de cuenta/tarjeta), **glosa**, **importe** y **saldo
+resultante**, que llegan al contexto de Claude y potencialmente a sus trazas/registros. Es la misma
+clase de brecha que **SEC-001** (cuentas) y **SEC-003** (tarjetas), ahora para movimientos.
+
+**Impacto**: Exposición de PII en el contexto del LLM con **dos agravantes nuevos** respecto a
+SEC-001/SEC-003: (1) la **glosa** es texto libre que revela comercio, lugar y hábitos de gasto
+(mayor superficie de PII); (2) la glosa es un **vector de prompt injection almacenado** — texto no
+confiable del origen renderizado en el contexto del LLM (amenaza **TM9** de
+`specs/004-consulta-movimientos/research.md` §Threat Model). Amplía además el riesgo de TM1 (fuga de
+PII), TM5 (prompt injection que exfiltra datos del contexto) y TM7 (fuga por logs/trazas).
+
+**Condición de uso**: Permitido **solo con datos y entornos de prueba** (`MANUBANK_CORE_FAKE=true`).
+No usar con datos reales de clientes mientras la brecha esté abierta.
+
+**Controles que SÍ siguen vigentes** (no afectados por SEC-004):
+- Pertenencia por JWT aguas arriba; la tool no acepta identificadores de producto (Principio III,
+  FR-007).
+- La capacidad se añade como **operación** de MCP ya publicados; **no** se añaden targets al
+  gateway ni se expone el core/tokenización (Principio IV, FR-015).
+- Auditoría de negocio sin PII: `operacion`, `num_items` y `periodo` (YYYY-MM), nunca glosa/saldo/
+  importe/referencia (Principio V, FR-014).
+- Una consulta = un mes calendario; periodo inválido/futuro no llega al core (TM8, FR-006).
+
+**Remediación comprometida**: Integrar el servicio de tokenización (`tokenizacion.yaml`) —
+referencias opacas acotadas a la terna (sub, azp, conversacionId) que expiran con la conversación,
+más enmascaramiento de la referencia del producto (`****1234`)— en el mismo módulo que cierre
+SEC-001/SEC-003. Para la glosa, además, evaluar **saneo/escape** del texto antes de exponerlo al
+LLM (mitiga TM9). Al cerrarla se restauran las invariantes INV-MMV1 (no PII) e INV-MMV-TOK
+(tokenización fuera del Gateway).
+
+**Nota de gobierno**: El Constitution Check del plan `004-consulta-movimientos` **no queda limpio**
+(el Principio II está en FAIL por esta brecha), misma situación aceptada que **SEC-GATE-001** y
+**SEC-003**. Se procede bajo el mecanismo de aceptación explícita de los Principios I y V; el gate
+vuelve a estado limpio al cerrar SEC-004.
+
+**Detección / verificación**: Escenario E2 de `specs/004-consulta-movimientos/quickstart.md` y la
+prueba `tests/integration/test_sec004_datos_en_claro.py` reproducen la brecha hoy; el test
+"objetivo" está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización,
+forzando a actualizar el test y cerrar SEC-004.
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 

@@ -5,6 +5,10 @@ conversación, sin datos sensibles en claro (ni número de cuenta/tarjeta, ni su
 
 Neutra de capacidad [003]: el campo de conteo es `num_items` (no específico de cuentas) y
 `Resultado` cubre cuentas y tarjetas; futuros módulos reutilizan esta función sin duplicarla.
+
+[004] Ampliación aditiva para movimientos: `Resultado` suma `sin_movimientos` y `periodo_invalido`,
+y se añade el campo OPCIONAL `periodo` (YYYY-MM, no sensible) — los sitios de llamada de 001/003 no
+cambian (el periodo es `None` por defecto). FR-014: registrar "qué producto (operacion) y periodo".
 """
 
 from __future__ import annotations
@@ -19,7 +23,15 @@ from src.shared.seguridad.contexto import ContextoDeSeguridad
 
 _logger = logging.getLogger("manubank.auditoria")
 
-Resultado = Literal["ok", "sin_cuentas", "sin_tarjetas", "no_autenticado", "error_origen"]
+Resultado = Literal[
+    "ok",
+    "sin_cuentas",
+    "sin_tarjetas",
+    "sin_movimientos",
+    "no_autenticado",
+    "error_origen",
+    "periodo_invalido",
+]
 
 
 @dataclass(frozen=True)
@@ -29,7 +41,10 @@ class RegistroAuditoria:
     timestamp: str
     operacion: str
     resultado: Resultado
-    num_items: int  # conteo de ítems devueltos (cuentas/tarjetas), nunca los datos
+    num_items: int  # conteo de ítems devueltos (cuentas/tarjetas/movimientos), nunca los datos
+    periodo: str | None = (
+        None  # [004] YYYY-MM del periodo consultado; None en 001/003 y cuando no aplica
+    )
 
 
 def _ref_sub(sub: str) -> str:
@@ -44,8 +59,13 @@ def registrar(
     resultado: Resultado,
     num_items: int,
     timestamp: str,
+    periodo: str | None = None,
 ) -> RegistroAuditoria:
-    """Construye y emite un RegistroAuditoria. `timestamp` se inyecta (ISO-8601) para ser testeable."""
+    """Construye y emite un RegistroAuditoria. `timestamp` se inyecta (ISO-8601) para ser testeable.
+
+    `periodo` (YYYY-MM, no sensible) es opcional [004]: lo usan las consultas de movimientos; las de
+    001/003 lo omiten y queda `None`.
+    """
     registro = RegistroAuditoria(
         sub_ref=_ref_sub(contexto.sub) if contexto else "sub_anon",
         conversacion_id=contexto.conversacion_id if contexto else "n/a",
@@ -53,6 +73,7 @@ def registrar(
         operacion=operacion,
         resultado=resultado,
         num_items=num_items,
+        periodo=periodo,
     )
     _logger.info("auditoria %s", json.dumps(asdict(registro), ensure_ascii=False))
     return registro
