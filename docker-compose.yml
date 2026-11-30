@@ -102,8 +102,8 @@ services:
   # Readiness externa (quickstart): http://localhost:15021/healthz/ready
   agentgateway:
     # [011] Versión fijada (spike T005 / INV-G11): no usar `latest` para que el esquema del
-    # config.yaml (bloques llm + tracing) sea reproducible. Confirmar el tag exacto del registro.
-    image: cr.agentgateway.dev/agentgateway:1.7.0
+    # config.yaml (bloques llm + tracing) sea reproducible. El registro usa tags con prefijo `v`.
+    image: cr.agentgateway.dev/agentgateway:v1.7.0
     command: ["-f", "/config.yaml"]
     volumes:
       - ./gateway/agentgateway/config.yaml:/config.yaml:ro

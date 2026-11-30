@@ -15,7 +15,8 @@
 # ⚠️ SEC-002 (WARNING.MD): el tramo gateway→MCP no lleva token de aplicación (aislamiento de red).
 # ⚠️ SEC-006 (WARNING.MD): la UI de Jaeger se expone al host sin auth (solo prueba).
 #
-# NOTA DE VERSIÓN [011] (spike T005): imagen fijada a agentgateway 1.7.0. La ubicación exacta del
+# NOTA DE VERSIÓN [011] (spike T005): imagen fijada a agentgateway v1.7.0 (el registro usa el
+# prefijo `v` en el tag: cr.agentgateway.dev/agentgateway:v1.7.0). La ubicación exacta del
 # bloque de tracing (`frontendPolicies.tracing` vs `config.tracing`) y la forma del bloque `llm`
 # se validan contra esa versión al levantar el entorno (quickstart). Si el esquema difiere, migrar
 # a la forma `gateways:`/`routes:`/`backends:` equivalente sin cambiar el comportamiento observable.
