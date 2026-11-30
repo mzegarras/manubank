@@ -119,6 +119,7 @@ services:
       ADMIN_ADDR: 0.0.0.0:15000
     ports:
       - "3000:3000"     # puerto MCP (expuesto al host solo para pruebas locales)
+      - "4000:4000"     # [011] puerto LLM (/v1/messages) — expuesto al host solo para pruebas
       - "15000:15000"   # ⚠️ consola de admin / UI (http://localhost:15000/ui) — solo local
       - "15021:15021"   # readiness (/healthz/ready), para la validación del quickstart
     depends_on:
@@ -161,9 +162,10 @@ services:
       MANUBANK_MCP_GATEWAY_URL: http://agentgateway:3000/mcp
       # Credencial de aplicación agente→gateway (FR-011). Debe coincidir con la del gateway.
       MANUBANK_GATEWAY_APP_TOKEN: ${MANUBANK_GATEWAY_APP_TOKEN:-token-de-prueba-agente}
-      # [011] El modelo también sale por el gateway (LLM Gateway). base_url sin /v1/messages (lo
-      # añade el SDK). El agente usa el token de aplicación como credencial, no la clave real.
-      MANUBANK_LLM_GATEWAY_URL: http://agentgateway:3000
+      # [011] El modelo también sale por el gateway (LLM Gateway). El bloque `llm` del gateway
+      # escucha en su PROPIO bind (:4000), distinto del MCP (:3000) — ver logs "started bind".
+      # base_url sin /v1/messages (lo añade el SDK). Credencial = token de aplicación, no la clave real.
+      MANUBANK_LLM_GATEWAY_URL: http://agentgateway:4000
       # [011] Propaga el contexto de traza (traceparent + x-conversation-id). No exporta a Jaeger.
       MANUBANK_TRACING_ENABLED: "true"
       # [011] El agente NO custodia la clave del proveedor (vive en el gateway, FR-002). Se anula

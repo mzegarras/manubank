@@ -106,7 +106,8 @@ def test_llm_gateway_clave_del_proveedor_solo_en_el_gateway():
     compose = _cargar()
     agent = compose["services"]["agent"]
     gateway = compose["services"]["agentgateway"]
-    assert agent["environment"]["MANUBANK_LLM_GATEWAY_URL"] == "http://agentgateway:3000"
+    # El bloque llm del gateway escucha en su propio bind (:4000), distinto del MCP (:3000).
+    assert agent["environment"]["MANUBANK_LLM_GATEWAY_URL"] == "http://agentgateway:4000"
     # El agente anula la clave del proveedor (aunque el .env la defina para el gateway).
     assert agent["environment"]["ANTHROPIC_API_KEY"] == ""
     # El gateway sí la referencia (inyectada desde el entorno del host).

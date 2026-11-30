@@ -24,6 +24,8 @@
 
 # [011] Backend del modelo (Anthropic). La clave del proveedor se referencia SOLO aquí (FR-002).
 # El agente llama con modelo "anthropic/<modelo>"; el gateway quita el prefijo antes de reenviar.
+# NOTA: el bloque `llm` escucha en su PROPIO bind (:4000 por defecto), distinto del `mcp` (:3000)
+# — ver logs del gateway "started bind bind/4000". El agente apunta MANUBANK_LLM_GATEWAY_URL a :4000.
 llm:
   models:
     - name: "anthropic/*"
