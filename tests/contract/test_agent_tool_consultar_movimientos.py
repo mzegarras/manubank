@@ -65,8 +65,10 @@ def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura():
     lectura): el conjunto de campos es exactamente {anio, mes, tipo, numero}.
     """
     campos = set(EntradaConsultarMovimientosCuenta.model_fields)
-    assert campos == {"anio", "mes", "tipo", "numero"}
+    # [007] se añade `desde` (selector de continuación de paginación, no identidad).
+    assert campos == {"anio", "mes", "tipo", "numero", "desde"}
     assert EntradaConsultarMovimientosCuenta.model_fields["numero"].default is None
+    assert EntradaConsultarMovimientosCuenta.model_fields["desde"].default == 0
 
 
 def test_inv_amv6_por_defecto_mes_actual(core_demo_movimientos_cuenta):
@@ -101,8 +103,10 @@ def test_inv_amv3_tarjeta_sin_contexto_no_autenticado(core_demo_movimientos_tarj
 def test_inv_ap1_ap4_amv7_tarjeta_selector_numero():
     """[005] INV-AP1/AP4 (supersede INV-AMV5) para la tool de tarjeta."""
     campos = set(EntradaConsultarMovimientosTarjeta.model_fields)
-    assert campos == {"anio", "mes", "tipo", "numero"}
+    # [007] se añade `desde` (selector de continuación de paginación, no identidad).
+    assert campos == {"anio", "mes", "tipo", "numero", "desde"}
     assert EntradaConsultarMovimientosTarjeta.model_fields["numero"].default is None
+    assert EntradaConsultarMovimientosTarjeta.model_fields["desde"].default == 0
 
 
 def test_inv_amv6_tarjeta_por_defecto_mes_actual(core_demo_movimientos_tarjeta):

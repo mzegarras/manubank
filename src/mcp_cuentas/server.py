@@ -56,6 +56,7 @@ def consultar_movimientos_cuenta_tool(
     mes: int | None = None,
     tipo: str | None = None,
     numero: str | None = None,
+    desde: int = 0,
 ) -> dict:
     """Devuelve los movimientos de las cuentas del cliente en un mes (en claro por SEC-004).
 
@@ -66,6 +67,9 @@ def consultar_movimientos_cuenta_tool(
     `tipo`: filtro opcional 'ahorros' | 'corriente'.
     `numero`: número de cuenta opcional ([005]); si se indica, acota a esa cuenta tras validar que
     pertenece al cliente (ajena o inexistente ⇒ `no_pertenece`). Es un selector, no identidad.
+    `desde`: desplazamiento de paginación ([007]); se devuelven hasta 10 (los más recientes) desde
+    esa posición. `total`/`hay_mas` indican el nº del periodo y si quedan más; `periodo_asumido`
+    indica que se asumió el mes actual (no se indicó periodo).
     """
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_movimientos_cuenta(
@@ -78,6 +82,7 @@ def consultar_movimientos_cuenta_tool(
         jwt_algoritmo=_config.jwt_algoritmo,
         ahora=datetime.now(UTC),
         numero=numero,
+        desde=desde,
     )
     return {
         "resultado": respuesta.resultado,
@@ -87,6 +92,9 @@ def consultar_movimientos_cuenta_tool(
             else None
         ),
         "movimientos": [m.model_dump(mode="json") for m in respuesta.movimientos],
+        "total": respuesta.total,
+        "hay_mas": respuesta.hay_mas,
+        "periodo_asumido": respuesta.periodo_asumido,
     }
 
 

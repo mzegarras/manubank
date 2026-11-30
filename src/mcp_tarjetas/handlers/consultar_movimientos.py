@@ -29,6 +29,7 @@ from src.mcp_tarjetas.clients.core_tarjetas import CoreNoDisponible, CoreTarjeta
 from src.mcp_tarjetas.models import ResumenMovimientoTarjeta, TipoTarjeta
 from src.shared import auditoria
 from src.shared.identificadores import normalizar_numero
+from src.shared.paginacion import TAMANO_PAGINA, paginar
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
 
 
@@ -48,6 +49,11 @@ class RespuestaConsulta:
     resultado: auditoria.Resultado
     periodo: Periodo | None = None
     movimientos: list[ResumenMovimientoTarjeta] = field(default_factory=list)
+    # [007] Paginación y confirmación de periodo:
+    total: int = 0  # nº total de movimientos del periodo (antes de paginar)
+    desde: int = 0  # desplazamiento aplicado (ya con clamp a >=0)
+    hay_mas: bool = False  # quedan movimientos por mostrar tras esta página
+    periodo_asumido: bool = False  # True sii no se indicó anio ni mes (mes actual asumido)
 
 
 def _resolver_periodo(anio: int | None, mes: int | None, ahora: datetime) -> Periodo | None:
@@ -78,6 +84,7 @@ def consultar_movimientos_tarjeta(
     jwt_algoritmo: str,
     ahora: datetime,
     numero: str | None = None,
+    desde: int = 0,
 ) -> RespuestaConsulta:
     timestamp = ahora.isoformat()
 
@@ -157,19 +164,35 @@ def consultar_movimientos_tarjeta(
         )
         return RespuestaConsulta(resultado="error_origen", periodo=periodo)
 
-    # 5. Construir la vista expuesta (SEC-004: datos en claro; glosa sin sanear).
-    resumenes = [ResumenMovimientoTarjeta.desde_movimiento(m) for m in movimientos]
-    resultado: auditoria.Resultado = "ok" if resumenes else "sin_movimientos"
+    # 5. [007] Ordenar por recencia (fecha/hora desc, estable) y paginar de forma DETERMINISTA
+    #    en el MCP (Principio VII / FR-003): el modelo no decide qué movimientos se omiten. Solo se
+    #    exponen (en claro, SEC-004) los de la página. `total` es el nº del periodo (antes de paginar).
+    desde = max(0, desde)
+    ordenados = sorted(movimientos, key=lambda m: m.fecha_hora, reverse=True)
+    total = len(ordenados)
+    pagina, _, hay_mas = paginar(ordenados, desde, TAMANO_PAGINA)
+    resumenes = [ResumenMovimientoTarjeta.desde_movimiento(m) for m in pagina]
+    resultado: auditoria.Resultado = "ok" if total else "sin_movimientos"
+    periodo_asumido = anio is None and mes is None  # [007] mes actual asumido (D6)
 
-    # 6. Auditar en todos los caminos, sin PII (INV-MMV5): operacion, num_items y periodo.
+    # 6. Auditar en todos los caminos, sin PII (INV-MMV5 / INV-MPG7): operacion, num_items (= total
+    #    del periodo, incluida la continuación) y periodo. Nunca `desde`, número ni glosa.
     auditoria.registrar(
         contexto=contexto,
         operacion="consultar_movimientos_tarjeta",
         resultado=resultado,
-        num_items=len(resumenes),
+        num_items=total,
         timestamp=timestamp,
         periodo=periodo.etiqueta(),
     )
 
-    # 7. Devolver.
-    return RespuestaConsulta(resultado=resultado, periodo=periodo, movimientos=resumenes)
+    # 7. Devolver (página + metadatos de paginación/confirmación, no sensibles).
+    return RespuestaConsulta(
+        resultado=resultado,
+        periodo=periodo,
+        movimientos=resumenes,
+        total=total,
+        desde=desde,
+        hay_mas=hay_mas,
+        periodo_asumido=periodo_asumido,
+    )
