@@ -17,6 +17,7 @@ from typing import Protocol
 import httpx
 
 from src.mcp_cuentas.models import Cuenta, EstadoCuenta, MovimientoCuenta, TipoCuenta
+from src.shared.identificadores import normalizar_numero
 
 
 class CoreNoDisponible(Exception):
@@ -29,7 +30,13 @@ class CoreCuentasClient(Protocol):
     ) -> list[Cuenta]: ...
 
     def movimientos_de_cuenta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoCuenta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoCuenta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoCuenta]: ...
 
 
@@ -58,14 +65,26 @@ class CoreCuentasHttp:
         return [Cuenta.model_validate(c) for c in datos]
 
     def movimientos_de_cuenta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoCuenta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoCuenta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoCuenta]:
         try:
             # El JWT identifica al usuario; el core devuelve SOLO los movimientos de sus cuentas.
+            # `numero` acota (opcional) a una cuenta concreta ya validada como propia ([005]).
             resp = httpx.get(
                 f"{self._base_url}/cuentas/movimientos",
                 headers={"Authorization": f"Bearer {jwt_usuario}"},
-                params={"anio": anio, "mes": mes, **({"tipo": tipo.value} if tipo else {})},
+                params={
+                    "anio": anio,
+                    "mes": mes,
+                    **({"tipo": tipo.value} if tipo else {}),
+                    **({"numero": numero} if numero else {}),
+                },
                 timeout=self._timeout,
             )
             resp.raise_for_status()
@@ -98,7 +117,13 @@ class CoreCuentasFake:
         return cuentas
 
     def movimientos_de_cuenta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoCuenta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoCuenta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoCuenta]:
         claims = self._claims(jwt_usuario)
         sub = str(claims.get("sub"))
@@ -112,6 +137,10 @@ class CoreCuentasFake:
             # solo movimientos de cuentas cuyo tipo coincide.
             numeros = {c.numero_cuenta for c in self._datos.get(sub, []) if c.tipo == tipo}
             movs = [m for m in movs if m.numero_cuenta in numeros]
+        if numero:
+            # Acota a una cuenta concreta (comparación normalizada; [005]).
+            objetivo = normalizar_numero(numero)
+            movs = [m for m in movs if normalizar_numero(m.numero_cuenta) == objetivo]
         return movs
 
     @staticmethod
@@ -145,6 +174,17 @@ def _datos_demo() -> dict[str, list[Cuenta]]:
         ],
         # cli-002: cliente sin cuentas (escenario E5 → sin_cuentas)
         "cli-002": [],
+        # cli-003: otro titular, para validar pertenencia cruzada ([005] E2): su cuenta NO es
+        # de cli-001; si cli-001 la indica por número ⇒ no_pertenece.
+        "cli-003": [
+            Cuenta(
+                numero_cuenta="0022-2233-4455-5555",
+                tipo=TipoCuenta.ahorros,
+                moneda="PEN",
+                saldo_disponible=Decimal("980.00"),
+                estado=EstadoCuenta.activa,
+            ),
+        ],
     }
 
 
@@ -186,4 +226,15 @@ def _movimientos_demo() -> dict[str, list[MovimientoCuenta]]:
         ],
         # cli-002: sin movimientos
         "cli-002": [],
+        # cli-003: movimientos de SU cuenta (no de cli-001); sirven para la pertenencia cruzada.
+        "cli-003": [
+            MovimientoCuenta(
+                numero_cuenta="0022-2233-4455-5555",
+                fecha_hora=datetime(2026, 11, 7, 10, 0),
+                glosa="Compra en farmacia",
+                moneda="PEN",
+                importe=Decimal("-35.00"),
+                saldo=Decimal("945.00"),
+            ),
+        ],
     }

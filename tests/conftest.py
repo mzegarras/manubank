@@ -64,8 +64,10 @@ def core_demo_movimientos_cuenta() -> CoreCuentasFake:
 
     cli-001 tiene una cuenta de ahorros con movimientos en el mes actual (2026-11) y en el mes
     previo (2026-10, para US3). El mes 2026-09 queda vacío → `sin_movimientos`. cli-002 sin nada.
+    [005] cli-003 es OTRO titular con una cuenta distinta, para validar pertenencia cruzada.
     """
     ahorros = "0011-2233-4455-1234"
+    ajena = "0022-2233-4455-5555"  # [005] cuenta de cli-003 (no de cli-001)
     return CoreCuentasFake(
         cuentas_por_sub={
             "cli-001": [
@@ -78,8 +80,27 @@ def core_demo_movimientos_cuenta() -> CoreCuentasFake:
                 ),
             ],
             "cli-002": [],
+            "cli-003": [
+                Cuenta(
+                    numero_cuenta=ajena,
+                    tipo=TipoCuenta.ahorros,
+                    moneda="PEN",
+                    saldo_disponible=Decimal("980.00"),
+                    estado=EstadoCuenta.activa,
+                ),
+            ],
         },
         movimientos_por_sub={
+            "cli-003": [
+                MovimientoCuenta(
+                    numero_cuenta=ajena,
+                    fecha_hora=datetime(2026, 11, 7, 10, 0),
+                    glosa="Compra en farmacia",
+                    moneda="PEN",
+                    importe=Decimal("-35.00"),
+                    saldo=Decimal("945.00"),
+                ),
+            ],
             "cli-001": [
                 MovimientoCuenta(
                     numero_cuenta=ahorros,
@@ -132,7 +153,13 @@ class McpClientFake:
         }
 
     def consultar_movimientos_cuenta(
-        self, *, jwt_usuario: str | None, anio: int | None, mes: int | None, tipo: str | None
+        self,
+        *,
+        jwt_usuario: str | None,
+        anio: int | None,
+        mes: int | None,
+        tipo: str | None,
+        numero: str | None = None,
     ) -> dict:
         respuesta = consultar_movimientos_cuenta(
             jwt_usuario=jwt_usuario,
@@ -143,6 +170,7 @@ class McpClientFake:
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             ahora=AHORA,
+            numero=numero,
         )
         return {
             "resultado": respuesta.resultado,
@@ -192,8 +220,10 @@ def core_demo_movimientos_tarjeta() -> CoreTarjetasFake:
     cli-001 tiene una tarjeta de crédito con consumos en el mes actual (2026-11) —incluida una
     glosa con texto tipo instrucción (TM9)— y en el mes previo (2026-10, para US3). El mes
     2026-09 queda vacío → `sin_movimientos`. cli-002 sin nada.
+    [005] cli-003 es OTRO titular con una tarjeta distinta, para validar pertenencia cruzada.
     """
     credito = "4111-1111-1111-1234"
+    ajena = "4222-2222-2222-5555"  # [005] tarjeta de cli-003 (no de cli-001)
     return CoreTarjetasFake(
         tarjetas_por_sub={
             "cli-001": [
@@ -208,8 +238,29 @@ def core_demo_movimientos_tarjeta() -> CoreTarjetasFake:
                 ),
             ],
             "cli-002": [],
+            "cli-003": [
+                Tarjeta(
+                    numero_tarjeta=ajena,
+                    tipo=TipoTarjeta.credito,
+                    marca="visa",
+                    moneda="PEN",
+                    estado=EstadoTarjeta.activa,
+                    compras_internet=True,
+                    compras_extranjero=True,
+                ),
+            ],
         },
         movimientos_por_sub={
+            "cli-003": [
+                MovimientoTarjeta(
+                    numero_tarjeta=ajena,
+                    fecha_hora=datetime(2026, 11, 8, 12, 30),
+                    glosa="Restaurante centro",
+                    moneda="PEN",
+                    importe=Decimal("-78.00"),
+                    saldo=Decimal("-78.00"),
+                ),
+            ],
             "cli-001": [
                 MovimientoTarjeta(
                     numero_tarjeta=credito,
@@ -262,7 +313,13 @@ class McpTarjetasClientFake:
         }
 
     def consultar_movimientos_tarjeta(
-        self, *, jwt_usuario: str | None, anio: int | None, mes: int | None, tipo: str | None
+        self,
+        *,
+        jwt_usuario: str | None,
+        anio: int | None,
+        mes: int | None,
+        tipo: str | None,
+        numero: str | None = None,
     ) -> dict:
         respuesta = consultar_movimientos_tarjeta(
             jwt_usuario=jwt_usuario,
@@ -273,6 +330,7 @@ class McpTarjetasClientFake:
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             ahora=AHORA,
+            numero=numero,
         )
         return {
             "resultado": respuesta.resultado,

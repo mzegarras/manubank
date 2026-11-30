@@ -17,6 +17,7 @@ from typing import Protocol
 import httpx
 
 from src.mcp_tarjetas.models import EstadoTarjeta, MovimientoTarjeta, Tarjeta, TipoTarjeta
+from src.shared.identificadores import normalizar_numero
 
 
 class CoreNoDisponible(Exception):
@@ -29,7 +30,13 @@ class CoreTarjetasClient(Protocol):
     ) -> list[Tarjeta]: ...
 
     def movimientos_de_tarjeta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoTarjeta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoTarjeta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoTarjeta]: ...
 
 
@@ -58,13 +65,25 @@ class CoreTarjetasHttp:
         return [Tarjeta.model_validate(t) for t in datos]
 
     def movimientos_de_tarjeta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoTarjeta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoTarjeta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoTarjeta]:
         try:
+            # `numero` acota (opcional) a una tarjeta concreta ya validada como propia ([005]).
             resp = httpx.get(
                 f"{self._base_url}/tarjetas/movimientos",
                 headers={"Authorization": f"Bearer {jwt_usuario}"},
-                params={"anio": anio, "mes": mes, **({"tipo": tipo.value} if tipo else {})},
+                params={
+                    "anio": anio,
+                    "mes": mes,
+                    **({"tipo": tipo.value} if tipo else {}),
+                    **({"numero": numero} if numero else {}),
+                },
                 timeout=self._timeout,
             )
             resp.raise_for_status()
@@ -97,7 +116,13 @@ class CoreTarjetasFake:
         return tarjetas
 
     def movimientos_de_tarjeta(
-        self, *, jwt_usuario: str, anio: int, mes: int, tipo: TipoTarjeta | None = None
+        self,
+        *,
+        jwt_usuario: str,
+        anio: int,
+        mes: int,
+        tipo: TipoTarjeta | None = None,
+        numero: str | None = None,
     ) -> list[MovimientoTarjeta]:
         claims = self._claims(jwt_usuario)
         sub = str(claims.get("sub"))
@@ -110,6 +135,10 @@ class CoreTarjetasFake:
             # Filtro por tipo cruzando con las tarjetas del cliente (pertenencia).
             numeros = {t.numero_tarjeta for t in self._datos.get(sub, []) if t.tipo == tipo}
             movs = [m for m in movs if m.numero_tarjeta in numeros]
+        if numero:
+            # Acota a una tarjeta concreta (comparación normalizada; [005]).
+            objetivo = normalizar_numero(numero)
+            movs = [m for m in movs if normalizar_numero(m.numero_tarjeta) == objetivo]
         return movs
 
     @staticmethod
@@ -151,6 +180,19 @@ def _datos_demo() -> dict[str, list[Tarjeta]]:
         ],
         # cli-002: cliente sin tarjetas (escenario E6 → sin_tarjetas)
         "cli-002": [],
+        # cli-003: otro titular, para validar pertenencia cruzada ([005] E7): su tarjeta NO es
+        # de cli-001; si cli-001 la indica por número ⇒ no_pertenece.
+        "cli-003": [
+            Tarjeta(
+                numero_tarjeta="4222-2222-2222-5555",
+                tipo=TipoTarjeta.credito,
+                marca="visa",
+                moneda="PEN",
+                estado=EstadoTarjeta.activa,
+                compras_internet=True,
+                compras_extranjero=True,
+            ),
+        ],
     }
 
 
@@ -193,4 +235,15 @@ def _movimientos_demo() -> dict[str, list[MovimientoTarjeta]]:
         ],
         # cli-002: sin consumos
         "cli-002": [],
+        # cli-003: consumos de SU tarjeta (no de cli-001); para la pertenencia cruzada.
+        "cli-003": [
+            MovimientoTarjeta(
+                numero_tarjeta="4222-2222-2222-5555",
+                fecha_hora=datetime(2026, 11, 8, 12, 30),
+                glosa="Restaurante centro",
+                moneda="PEN",
+                importe=Decimal("-78.00"),
+                saldo=Decimal("-78.00"),
+            ),
+        ],
     }

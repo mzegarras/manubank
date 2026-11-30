@@ -46,9 +46,19 @@ class McpTarjetasHttp:
             return {"resultado": "error_origen", "tarjetas": []}
 
     def consultar_movimientos_tarjeta(
-        self, *, jwt_usuario: str | None, anio: int | None, mes: int | None, tipo: str | None
+        self,
+        *,
+        jwt_usuario: str | None,
+        anio: int | None,
+        mes: int | None,
+        tipo: str | None,
+        numero: str | None = None,
     ) -> dict:
-        """Movimientos de tarjeta vía el mismo gateway (cliente por-MCP, [004] D2)."""
+        """Movimientos de tarjeta vía el mismo gateway (cliente por-MCP, [004] D2).
+
+        `numero` ([005]): selector opcional de una tarjeta concreta; se reenvía al MCP, que valida
+        la pertenencia. No altera la identidad (viaja en el JWT).
+        """
         argumentos: dict[str, str | int] = {"jwt_usuario": jwt_usuario or ""}
         if anio is not None:
             argumentos["anio"] = anio
@@ -56,6 +66,8 @@ class McpTarjetasHttp:
             argumentos["mes"] = mes
         if tipo:
             argumentos["tipo"] = tipo
+        if numero:
+            argumentos["numero"] = numero
         try:
             return asyncio.run(self._llamar("consultar_movimientos_tarjeta_tool", argumentos))
         except Exception:  # noqa: BLE001 — fallo de transporte → error_origen (FR-013).

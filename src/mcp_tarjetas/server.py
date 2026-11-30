@@ -59,6 +59,7 @@ def consultar_movimientos_tarjeta_tool(
     anio: int | None = None,
     mes: int | None = None,
     tipo: str | None = None,
+    numero: str | None = None,
 ) -> dict:
     """Devuelve los movimientos de las tarjetas del cliente en un mes (en claro por SEC-004).
 
@@ -67,6 +68,8 @@ def consultar_movimientos_tarjeta_tool(
 
     `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
     `tipo`: filtro opcional 'credito' | 'debito'.
+    `numero`: número de tarjeta opcional ([005]); si se indica, acota a esa tarjeta tras validar que
+    pertenece al cliente (ajena o inexistente ⇒ `no_pertenece`). Es un selector, no identidad.
     """
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_movimientos_tarjeta(
@@ -78,6 +81,7 @@ def consultar_movimientos_tarjeta_tool(
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
         ahora=datetime.now(UTC),
+        numero=numero,
     )
     return {
         "resultado": respuesta.resultado,
