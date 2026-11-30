@@ -233,6 +233,14 @@ tarjeta debe pertenecer al `sub` del JWT) que mitiga la relajación de la invari
 (`no_pertenece`) **no** registra el número. Misma condición de uso (solo entorno de prueba) y misma
 remediación (tokenización + enmascaramiento) que el resto de SEC-004.
 
+**Nota aditiva [007] — `007-movimientos-paginacion`**: la paginación (10 más recientes por
+respuesta) **reduce** el volumen de movimientos en claro que entra al contexto del LLM por turno y,
+al recortar en el MCP, también lo que cruza el Gateway; pero **no cierra** SEC-004: la **clase** de
+dato (referencia, glosa, importe, saldo) sigue viajando en claro. El nuevo parámetro `desde`
+(desplazamiento de continuación) entra como entrada del LLM pero es un entero no sensible y **no
+abre brecha nueva**; la continuación revalida la pertenencia de 005 en cada llamada. La auditoría de
+la continuación mantiene `num_items`/`periodo` sin PII. Misma condición de uso y misma remediación.
+
 ---
 
 <!--

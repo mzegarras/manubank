@@ -160,6 +160,7 @@ class McpClientFake:
         mes: int | None,
         tipo: str | None,
         numero: str | None = None,
+        desde: int = 0,
     ) -> dict:
         respuesta = consultar_movimientos_cuenta(
             jwt_usuario=jwt_usuario,
@@ -171,6 +172,7 @@ class McpClientFake:
             jwt_algoritmo="HS256",
             ahora=AHORA,
             numero=numero,
+            desde=desde,
         )
         return {
             "resultado": respuesta.resultado,
@@ -180,6 +182,9 @@ class McpClientFake:
                 else None
             ),
             "movimientos": [m.model_dump(mode="json") for m in respuesta.movimientos],
+            "total": respuesta.total,
+            "hay_mas": respuesta.hay_mas,
+            "periodo_asumido": respuesta.periodo_asumido,
         }
 
 
@@ -320,6 +325,7 @@ class McpTarjetasClientFake:
         mes: int | None,
         tipo: str | None,
         numero: str | None = None,
+        desde: int = 0,
     ) -> dict:
         respuesta = consultar_movimientos_tarjeta(
             jwt_usuario=jwt_usuario,
@@ -331,6 +337,7 @@ class McpTarjetasClientFake:
             jwt_algoritmo="HS256",
             ahora=AHORA,
             numero=numero,
+            desde=desde,
         )
         return {
             "resultado": respuesta.resultado,
@@ -340,4 +347,7 @@ class McpTarjetasClientFake:
                 else None
             ),
             "movimientos": [m.model_dump(mode="json") for m in respuesta.movimientos],
+            "total": respuesta.total,
+            "hay_mas": respuesta.hay_mas,
+            "periodo_asumido": respuesta.periodo_asumido,
         }

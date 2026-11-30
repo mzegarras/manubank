@@ -93,7 +93,9 @@ def test_inv_mmv6_campos_y_signo_del_importe(core_demo_movimientos_cuenta):
     primero = r.movimientos[0]
     assert primero.fecha and primero.hora and primero.glosa and primero.moneda
     assert primero.saldo is not None
-    assert primero.importe < 0  # el primer movimiento de noviembre es un cargo
+    # [007] los movimientos vienen ordenados por recencia desc (el primero es el más reciente),
+    # así que el signo no se ancla a una posición: basta con que el periodo conserve ambos signos.
+    assert any(m.importe < 0 for m in r.movimientos)  # hay un cargo
     assert any(m.importe > 0 for m in r.movimientos)  # hay un abono
 
 

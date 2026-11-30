@@ -67,6 +67,14 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   inexistente) ⇒ `no_pertenece`, respuesta **indistinguible** entre ambos casos (anti-enumeración) y
   distinta de `sin_movimientos`. Esto **supersede** la antigua regla de 004 de "la tool no recibe
   número" (INV-AMV5). La auditoría del intento denegado nunca registra el número. `[005]`
+- **Paginación y confirmación de periodo en movimientos** — los movimientos de un periodo se
+  **ordenan por recencia** (fecha/hora desc, orden estable) y se **recortan a los 10 más recientes
+  en el MCP** (helper transversal `shared/paginacion.py`: `TAMANO_PAGINA`, `paginar()`), nunca en el
+  modelo (Principio VII). La tool expone en `datos` `total`/`hay_mas` y acepta un `desde` **opcional**
+  (selector de **continuación**, no identidad; `desde<0`⇒0, `desde≥total`⇒página vacía con estado
+  `ok`) para "ver el resto". El handler marca `periodo_asumido` cuando no se indica mes (mes actual)
+  para que el agente **confirme** el periodo; la auditoría usa `num_items = total` y audita también la
+  continuación. No cambia el system prompt (I) ni añade estados. `[007]`
 - **`src/shared/`** — transversal y reutilizado por futuros módulos: `seguridad/contexto.py`
   (valida JWT, extrae la terna `sub`/`azp`/`conversacionId`), `auditoria.py` (log estructurado
   **sin PII**: hash del `sub`, nunca el `sub` ni datos en claro), `identificadores.py`

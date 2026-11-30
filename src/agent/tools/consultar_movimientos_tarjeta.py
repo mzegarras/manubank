@@ -44,6 +44,15 @@ class EntradaConsultarMovimientosTarjeta(BaseModel):
             "ninguna, omítelo para ver todas sus tarjetas. No lo inventes."
         ),
     )
+    desde: int = Field(
+        default=0,
+        description=(
+            "Desplazamiento de paginación: nº de movimientos ya mostrados de este mismo periodo. "
+            "Déjalo en 0 en la primera consulta. Para ver el resto cuando `datos.hay_mas` es "
+            "verdadero, vuelve a llamar con 'desde' igual a cuántos llevas mostrados (p. ej. 10, "
+            "luego 20). No es identidad ni prueba de propiedad; no lo inventes."
+        ),
+    )
 
 
 class McpMovimientosTarjetaClient(Protocol):
@@ -57,6 +66,7 @@ class McpMovimientosTarjetaClient(Protocol):
         mes: int | None,
         tipo: str | None,
         numero: str | None = None,
+        desde: int = 0,
     ) -> dict: ...
 
 
@@ -70,7 +80,13 @@ _DESCRIPCION = (
     "`error_origen`. Úsala para consumos/movimientos de tarjeta; para cuentas usa la herramienta "
     "de movimientos de cuenta. Si el cliente nombra una tarjeta concreta, pasa su número en "
     "'numero' (selector; si no, omítelo); no lo inventes. La identidad proviene del contexto "
-    "seguro, no del número: el banco valida que la tarjeta sea suya. Es solo lectura."
+    "seguro, no del número: el banco valida que la tarjeta sea suya. "
+    "Devuelve como máximo los 10 movimientos más recientes del periodo; `datos.total` es el total "
+    "y `datos.hay_mas` indica si quedan más. Si `datos.hay_mas` es verdadero, ofrece al cliente ver "
+    "el resto y, cuando lo acepte, vuelve a llamar con 'desde' igual a cuántos ya mostraste (p. ej. "
+    "10, luego 20); no reordenes ni descartes movimientos por tu cuenta. Si `datos.periodo_asumido` "
+    "es verdadero (el cliente no indicó mes), confirma en tu respuesta el mes y año de "
+    "`datos.periodo`. Es solo lectura."
 )
 
 
@@ -84,11 +100,12 @@ def construir_tool(
         mes: int | None = None,
         tipo: str | None = None,
         numero: str | None = None,
+        desde: int = 0,
     ) -> dict:
         return a_resultado(
             "movimientos",
             cliente.consultar_movimientos_tarjeta(
-                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero
+                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero, desde=desde
             ),
         )
 
