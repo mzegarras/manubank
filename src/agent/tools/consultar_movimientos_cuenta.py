@@ -3,13 +3,14 @@
 Cliente del MCP de Cuentas vía MCP Gateway; NO toca el core ni la tokenización. La identidad
 (JWT) viaja en el contexto de seguridad de la conversación, no como argumento del LLM.
 
-[005] La tool acepta un selector opcional `numero` (número de cuenta) para acotar a una cuenta
-concreta; el MCP valida la pertenencia (INV-AP1/AP2). `numero` es un SELECTOR, no identidad ni
-prueba de propiedad. Esto SUPERSEDE INV-AMV5 de 004 (que prohibía el parámetro de número).
+[009] La tool acepta un selector opcional `id_ref` (la referencia opaca de una cuenta obtenida en
+una consulta previa) para acotar a una cuenta concreta; el MCP lo **resuelve** y valida la
+pertenencia. Es un SELECTOR, no identidad ni prueba de propiedad. **Supersede** el `numero` en claro
+de `005` (tras `008` el agente ya no dispone del número).
 
-Salida y estados según contracts/agent-tools.movimientos-pertenencia.md (añade `no_pertenece`).
-⚠️ SEC-004: la salida incluye `numero_cuenta` y `glosa` en claro; además `numero` entra como
-entrada del LLM (mismo dato; nota aditiva a SEC-004).
+Salida y estados según contracts/agent-tool.movimientos-idref.md.
+⚠️ SEC-004: la salida de movimientos sigue incluyendo `numero_cuenta` y `glosa` en claro (fuera de
+alcance de `009`); el selector de entrada ya NO es el número en claro, sino el `id_ref` opaco.
 """
 
 from __future__ import annotations
@@ -36,12 +37,13 @@ class EntradaConsultarMovimientosCuenta(BaseModel):
         default=None,
         description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'.",
     )
-    numero: str | None = Field(
+    id_ref: str | None = Field(
         default=None,
         description=(
-            "Número de la cuenta a consultar. Indícalo SOLO si el cliente nombra una cuenta "
-            "concreta (p. ej. 'los movimientos de mi cuenta 0011-2233-4455-1234'); si no nombra "
-            "ninguna, omítelo para ver todas sus cuentas. No lo inventes."
+            "Referencia de la cuenta a consultar: el `id_ref` que devolvió una consulta previa de "
+            "cuentas (p. ej. 'acct_...'). Indícalo SOLO si el cliente se refiere a una cuenta "
+            "concreta que ya listaste; si no, omítelo para ver todas sus cuentas. No inventes ni "
+            "construyas referencias: usa tal cual el `id_ref` que recibiste."
         ),
     )
     desde: int = Field(
@@ -65,7 +67,7 @@ class McpMovimientosCuentaClient(Protocol):
         anio: int | None,
         mes: int | None,
         tipo: str | None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict: ...
 
@@ -76,12 +78,14 @@ _DESCRIPCION = (
     "consultes meses futuros. Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por "
     "movimiento, fecha, hora, glosa, moneda, importe (negativo = cargo, positivo = abono) y saldo "
     "resultante, y `datos.periodo` el mes consultado. `estado` puede ser: `ok`, `sin_movimientos`, "
-    "`periodo_invalido` (mes futuro o inválido), `no_pertenece` (el número indicado no es del "
-    "cliente), `no_autenticado` o `error_origen`. Úsala para movimientos/consumos/actividad de "
-    "cuenta; para tarjetas usa la herramienta de movimientos de tarjeta. Si el cliente nombra una "
-    "cuenta concreta, pasa su número en 'numero' (selector; si no, omítelo y se devuelven todas "
-    "sus cuentas); no lo inventes. La identidad proviene del contexto seguro, no del número: el "
-    "banco valida que la cuenta sea suya. "
+    "`periodo_invalido` (mes futuro o inválido), `no_pertenece` (la cuenta referida no es del "
+    "cliente o la referencia ya no es válida), `no_autenticado` o `error_origen`. Úsala para "
+    "movimientos/consumos/actividad de cuenta; para tarjetas usa la herramienta de movimientos de "
+    "tarjeta. Si el cliente se refiere a una cuenta concreta que ya listaste, pasa su `id_ref` en "
+    "'id_ref' (selector; si no, omítelo y se devuelven todas sus cuentas); no inventes referencias. "
+    "La identidad proviene del contexto seguro, no de la referencia: el banco valida que la cuenta "
+    "sea suya. Si el estado es `no_pertenece`, la referencia pudo caducar: vuelve a consultar las "
+    "cuentas para obtener una fresca. "
     "Devuelve como máximo los 10 movimientos más recientes del periodo; `datos.total` es el total "
     "y `datos.hay_mas` indica si quedan más. Si `datos.hay_mas` es verdadero, ofrece al cliente ver "
     "el resto y, cuando lo acepte, vuelve a llamar con 'desde' igual a cuántos ya mostraste (p. ej. "
@@ -103,13 +107,13 @@ def construir_tool(
         anio: int | None = None,
         mes: int | None = None,
         tipo: str | None = None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
         return a_resultado(
             "movimientos",
             cliente.consultar_movimientos_cuenta(
-                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero, desde=desde
+                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, id_ref=id_ref, desde=desde
             ),
         )
 

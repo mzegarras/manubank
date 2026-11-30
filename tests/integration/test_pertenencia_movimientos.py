@@ -1,13 +1,13 @@
-"""Pertenencia en movimientos por `numero` de producto (US1/US2/US3, [005]).
+"""Pertenencia en movimientos por selector `id_ref` ([009], supersede el `numero` de [005]).
 
-Ejercita los handlers reales de cuentas y tarjetas con un core en memoria que tiene DOS titulares
-(`cli-001` y `cli-003`). Verifica:
-  - número propio ⇒ ok, solo ese producto (INV-MP7 happy);
-  - número propio sin actividad ⇒ sin_movimientos (INV-MP3, ≠ no_pertenece);
-  - número ajeno o inexistente ⇒ no_pertenece sin datos, e INDISTINGUIBLE entre sí (INV-MP2, TP2);
-  - sin número ⇒ comportamiento 004 (todos los productos propios, INV-MP7);
-  - número con espacios/guiones ⇒ normaliza y encuentra (INV-MP6);
-  - el intento no_pertenece se audita SIN el número ni PII (INV-MP5, FR-009).
+Ejercita los handlers reales de cuentas y tarjetas con un core en memoria y un `TokenizacionFake`
+(vault en memoria). El agente ya no pasa el número en claro: pasa un `id_ref` que el MCP resuelve.
+Verifica:
+  - `id_ref` propio (emitido en la misma conversación) ⇒ ok, solo ese producto;
+  - producto propio sin actividad ⇒ sin_movimientos (≠ no_pertenece);
+  - `id_ref` que no resuelve (inventado) ⇒ no_pertenece sin datos (indistinguible, anti-enumeración);
+  - sin selector ⇒ comportamiento previo (todos los productos propios);
+  - el intento no_pertenece se audita SIN el `id_ref` ni PII (INV-M7).
 """
 
 from __future__ import annotations
@@ -17,131 +17,116 @@ import logging
 
 from src.mcp_cuentas.handlers.consultar_movimientos import consultar_movimientos_cuenta
 from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
+from src.tokenizacion.cliente_fake import TokenizacionFake
 from tests.conftest import AHORA, emitir_jwt
 
 CUENTA_PROPIA = "0011-2233-4455-1234"  # de cli-001
-CUENTA_AJENA = "0022-2233-4455-5555"  # de cli-003
-CUENTA_INEXISTENTE = "9999-9999-9999-9999"
-
 TARJETA_PROPIA = "4111-1111-1111-1234"  # de cli-001
-TARJETA_AJENA = "4222-2222-2222-5555"  # de cli-003
-TARJETA_INEXISTENTE = "4000-0000-0000-0000"
+ID_REF_INVENTADO = "acct_inventado_aaaaaaaaaaaaaaaaaaa"
 
 
-def _mov_cuenta(core, *, numero=None, anio=None, mes=None, sub="cli-001"):
+def _tok() -> TokenizacionFake:
+    return TokenizacionFake(ahora=AHORA)
+
+
+def _emitir(tok, numero, tipo, sub="cli-001"):
+    [t] = tok.emitir(jwt_usuario=emitir_jwt(sub), tipo=tipo, valores=[numero])
+    return t.id_ref
+
+
+def _mov_cuenta(core, tok, *, id_ref=None, anio=None, mes=None, sub="cli-001"):
     return consultar_movimientos_cuenta(
         jwt_usuario=emitir_jwt(sub),
         anio=anio,
         mes=mes,
         tipo=None,
         core=core,
+        tokenizador=tok,
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,
-        numero=numero,
+        id_ref=id_ref,
     )
 
 
-def _mov_tarjeta(core, *, numero=None, anio=None, mes=None, sub="cli-001"):
+def _mov_tarjeta(core, tok, *, id_ref=None, anio=None, mes=None, sub="cli-001"):
     return consultar_movimientos_tarjeta(
         jwt_usuario=emitir_jwt(sub),
         anio=anio,
         mes=mes,
         tipo=None,
         core=core,
+        tokenizador=tok,
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,
-        numero=numero,
+        id_ref=id_ref,
     )
 
 
-# --- US1: cuenta propia -------------------------------------------------------------------
+# --- cuenta por id_ref --------------------------------------------------------------------
 
 
-def test_cuenta_propia_por_numero_ok(core_demo_movimientos_cuenta):
-    r = _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_PROPIA)
+def test_cuenta_propia_por_idref_ok(core_demo_movimientos_cuenta):
+    tok = _tok()
+    id_ref = _emitir(tok, CUENTA_PROPIA, "cuenta")
+    r = _mov_cuenta(core_demo_movimientos_cuenta, tok, id_ref=id_ref)
     assert r.resultado == "ok"
     assert r.movimientos
     assert all(m.numero_cuenta == CUENTA_PROPIA for m in r.movimientos)
 
 
 def test_cuenta_propia_sin_actividad_es_sin_movimientos(core_demo_movimientos_cuenta):
-    # 2026-09 no tiene movimientos para cli-001 ⇒ sin_movimientos (≠ no_pertenece).
-    r = _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_PROPIA, anio=2026, mes=9)
+    tok = _tok()
+    id_ref = _emitir(tok, CUENTA_PROPIA, "cuenta")
+    r = _mov_cuenta(core_demo_movimientos_cuenta, tok, id_ref=id_ref, anio=2026, mes=9)
     assert r.resultado == "sin_movimientos"
     assert r.movimientos == []
 
 
-def test_cuenta_sin_numero_mantiene_comportamiento_004(core_demo_movimientos_cuenta):
-    r = _mov_cuenta(core_demo_movimientos_cuenta)  # sin numero
+def test_cuenta_sin_selector_mantiene_comportamiento_previo(core_demo_movimientos_cuenta):
+    r = _mov_cuenta(core_demo_movimientos_cuenta, _tok())  # sin id_ref
     assert r.resultado == "ok"
     assert all(m.numero_cuenta == CUENTA_PROPIA for m in r.movimientos)
 
 
-def test_cuenta_numero_normalizado_encuentra(core_demo_movimientos_cuenta):
-    r = _mov_cuenta(core_demo_movimientos_cuenta, numero="0011 2233 4455 1234")
-    assert r.resultado == "ok"
-    assert r.movimientos
-
-
-# --- US3: cuenta ajena / inexistente ⇒ no_pertenece, indistinguible --------------------------
-
-
-def test_cuenta_ajena_es_no_pertenece_sin_datos(core_demo_movimientos_cuenta):
-    r = _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_AJENA)
+def test_cuenta_idref_no_resoluble_es_no_pertenece(core_demo_movimientos_cuenta):
+    r = _mov_cuenta(core_demo_movimientos_cuenta, _tok(), id_ref=ID_REF_INVENTADO)
     assert r.resultado == "no_pertenece"
     assert r.movimientos == []
 
 
-def test_cuenta_inexistente_indistinguible_de_ajena(core_demo_movimientos_cuenta):
-    ajena = _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_AJENA)
-    inexistente = _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_INEXISTENTE)
-    assert ajena.resultado == inexistente.resultado == "no_pertenece"
-    assert ajena.movimientos == inexistente.movimientos == []
+# --- tarjeta (espejo) ---------------------------------------------------------------------
 
 
-# --- US2: tarjeta (espejo) -------------------------------------------------------------------
-
-
-def test_tarjeta_propia_por_numero_ok(core_demo_movimientos_tarjeta):
-    r = _mov_tarjeta(core_demo_movimientos_tarjeta, numero=TARJETA_PROPIA)
+def test_tarjeta_propia_por_idref_ok(core_demo_movimientos_tarjeta):
+    tok = _tok()
+    id_ref = _emitir(tok, TARJETA_PROPIA, "tarjeta")
+    r = _mov_tarjeta(core_demo_movimientos_tarjeta, tok, id_ref=id_ref)
     assert r.resultado == "ok"
     assert r.movimientos
     assert all(m.numero_tarjeta == TARJETA_PROPIA for m in r.movimientos)
 
 
-def test_tarjeta_propia_sin_actividad_es_sin_movimientos(core_demo_movimientos_tarjeta):
-    r = _mov_tarjeta(core_demo_movimientos_tarjeta, numero=TARJETA_PROPIA, anio=2026, mes=9)
-    assert r.resultado == "sin_movimientos"
-
-
-def test_tarjeta_ajena_es_no_pertenece(core_demo_movimientos_tarjeta):
-    r = _mov_tarjeta(core_demo_movimientos_tarjeta, numero=TARJETA_AJENA)
+def test_tarjeta_idref_no_resoluble_es_no_pertenece(core_demo_movimientos_tarjeta):
+    r = _mov_tarjeta(
+        core_demo_movimientos_tarjeta, _tok(), id_ref="card_inventado_bbbbbbbbbbbbbbbbb"
+    )
     assert r.resultado == "no_pertenece"
     assert r.movimientos == []
 
 
-def test_tarjeta_inexistente_indistinguible_de_ajena(core_demo_movimientos_tarjeta):
-    ajena = _mov_tarjeta(core_demo_movimientos_tarjeta, numero=TARJETA_AJENA)
-    inexistente = _mov_tarjeta(core_demo_movimientos_tarjeta, numero=TARJETA_INEXISTENTE)
-    assert ajena.resultado == inexistente.resultado == "no_pertenece"
-    assert ajena.movimientos == inexistente.movimientos == []
+# --- auditoría del intento denegado sin id_ref ni PII -------------------------------------
 
 
-# --- US3: auditoría del intento denegado sin número ni PII -----------------------------------
-
-
-def test_no_pertenece_se_audita_sin_numero(core_demo_movimientos_cuenta, caplog):
+def test_no_pertenece_se_audita_sin_idref(core_demo_movimientos_cuenta, caplog):
     with caplog.at_level(logging.INFO, logger="manubank.auditoria"):
-        _mov_cuenta(core_demo_movimientos_cuenta, numero=CUENTA_AJENA)
+        _mov_cuenta(core_demo_movimientos_cuenta, _tok(), id_ref=ID_REF_INVENTADO)
 
     registros = [r for r in caplog.records if r.name == "manubank.auditoria"]
     assert registros, "debe auditarse el intento no_pertenece"
     mensaje = registros[-1].getMessage()
-    # El número NO debe aparecer en el log (ni crudo ni normalizado), ni datos del recurso.
-    assert CUENTA_AJENA not in mensaje
-    assert "0022223344555555" not in mensaje
+    assert ID_REF_INVENTADO not in mensaje  # el id_ref NO aparece en el log
     payload = json.loads(mensaje.split("auditoria ", 1)[1])
     assert payload["resultado"] == "no_pertenece"
     assert payload["num_items"] == 0

@@ -4,9 +4,10 @@ Espejo del handler de movimientos de cuenta. Orden según contracts/mcp.movimien
 contracts/mcp.movimientos-pertenencia.md:
   1. validar JWT (contexto de seguridad)
   2. resolver el periodo (por defecto el mes de `ahora`) y validarlo (1..12, no futuro)
-  3. [005] si se indicó `numero`: validar PERTENENCIA aguas arriba (tarjetas del sub con el JWT);
-     si no está entre sus tarjetas (ajena o inexistente) ⇒ no_pertenece sin consultar movimientos
-  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `numero`, acotado)
+  3. [009] si se indicó `id_ref`: RESOLVERLO contra el vault (en el MCP, Principio X) → número real,
+     y validar PERTENENCIA aguas arriba (tarjetas del sub con el JWT); no resoluble/ajena ⇒
+     no_pertenece (indistinguible); caída del vault ⇒ error_origen
+  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `id_ref`, acotado)
   5. construir ResumenMovimientoTarjeta[] EN CLARO (SEC-004)
   6. auditar (sin PII; operacion, num_items, periodo=YYYY-MM)
   7. devolver resultado
@@ -31,6 +32,11 @@ from src.shared import auditoria
 from src.shared.identificadores import normalizar_numero
 from src.shared.paginacion import TAMANO_PAGINA, paginar
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.tokenizacion_cliente import (
+    ClienteTokenizacion,
+    ReferenciaNoValida,
+    TokenizacionNoDisponible,
+)
 
 
 @dataclass(frozen=True)
@@ -80,10 +86,11 @@ def consultar_movimientos_tarjeta(
     mes: int | None,
     tipo: TipoTarjeta | None,
     core: CoreTarjetasClient,
+    tokenizador: ClienteTokenizacion,
     jwt_secret: str | None,
     jwt_algoritmo: str,
     ahora: datetime,
-    numero: str | None = None,
+    id_ref: str | None = None,
     desde: int = 0,
 ) -> RespuestaConsulta:
     timestamp = ahora.isoformat()
@@ -113,10 +120,38 @@ def consultar_movimientos_tarjeta(
         )
         return RespuestaConsulta(resultado="periodo_invalido")
 
-    # 3. [005] Si se indicó un numero, validar PERTENENCIA aguas arriba con el JWT (INV-MP1):
-    #    el numero es un selector; la pertenencia se decide por membresia en las tarjetas del sub,
-    #    nunca por el numero recibido. Ajena o inexistente ⇒ no_pertenece (indistinguible, INV-MP2).
-    if numero:
+    # 3. [009] Si se indicó un id_ref, RESOLVERLO en el MCP contra el vault (Principio X) y luego
+    #    validar PERTENENCIA aguas arriba con el número resuelto. No resoluble ⇒ no_pertenece
+    #    indistinguible (INV-M3); caída del vault ⇒ error_origen (INV-M4). El número es interno.
+    numero: str | None = None
+    if id_ref:
+        try:
+            numero = tokenizador.resolver(
+                jwt_usuario=jwt_usuario, tipo="tarjeta", id_refs=[id_ref]
+            )[0]
+        except ReferenciaNoValida:
+            # No se filtra el id_ref en el log (INV-M7): solo resultado/num_items/periodo.
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_tarjeta",
+                resultado="no_pertenece",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+        except TokenizacionNoDisponible:
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_tarjeta",
+                resultado="error_origen",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="error_origen", periodo=periodo)
+
+        # 3b. Pertenencia defensiva (INV-M5): el número resuelto debe estar entre las tarjetas del sub.
         try:
             tarjetas = core.tarjetas_del_usuario(jwt_usuario=jwt_usuario)  # type: ignore[arg-type]
         except CoreNoDisponible:
@@ -132,7 +167,6 @@ def consultar_movimientos_tarjeta(
 
         propias = {normalizar_numero(t.numero_tarjeta) for t in tarjetas}
         if normalizar_numero(numero) not in propias:
-            # No se filtra el numero en el log (INV-MP5): solo resultado/num_items/periodo.
             auditoria.registrar(
                 contexto=contexto,
                 operacion="consultar_movimientos_tarjeta",

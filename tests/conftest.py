@@ -166,7 +166,7 @@ class McpClientFake:
         anio: int | None,
         mes: int | None,
         tipo: str | None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
         respuesta = consultar_movimientos_cuenta(
@@ -175,10 +175,11 @@ class McpClientFake:
             mes=mes,
             tipo=TipoCuenta(tipo) if tipo else None,
             core=self._core,
+            tokenizador=self._tokenizador,
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             ahora=AHORA,
-            numero=numero,
+            id_ref=id_ref,
             desde=desde,
         )
         return {
@@ -336,7 +337,7 @@ class McpTarjetasClientFake:
         anio: int | None,
         mes: int | None,
         tipo: str | None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
         respuesta = consultar_movimientos_tarjeta(
@@ -345,10 +346,11 @@ class McpTarjetasClientFake:
             mes=mes,
             tipo=TipoTarjeta(tipo) if tipo else None,
             core=self._core,
+            tokenizador=self._tokenizador,
             jwt_secret=None,  # modo prueba
             jwt_algoritmo="HS256",
             ahora=AHORA,
-            numero=numero,
+            id_ref=id_ref,
             desde=desde,
         )
         return {

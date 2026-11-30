@@ -52,13 +52,14 @@ class McpCuentasHttp:
         anio: int | None,
         mes: int | None,
         tipo: str | None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
         """Movimientos de cuenta vía el mismo gateway (cliente por-MCP, [004] D2).
 
-        `numero` ([005]): selector opcional de una cuenta concreta; se reenvía al MCP, que valida
-        la pertenencia. No altera la identidad (viaja en el JWT).
+        `id_ref` ([009]): selector opcional de una cuenta concreta; la referencia opaca de una
+        consulta previa. Se reenvía al MCP, que la resuelve y valida la pertenencia. No altera la
+        identidad (viaja en el JWT).
         `desde` ([007]): desplazamiento de paginación; se reenvía solo si es distinto de 0.
         """
         argumentos: dict[str, str | int] = {"jwt_usuario": jwt_usuario or ""}
@@ -68,8 +69,8 @@ class McpCuentasHttp:
             argumentos["mes"] = mes
         if tipo:
             argumentos["tipo"] = tipo
-        if numero:
-            argumentos["numero"] = numero
+        if id_ref:
+            argumentos["id_ref"] = id_ref
         if desde:
             argumentos["desde"] = desde
         try:

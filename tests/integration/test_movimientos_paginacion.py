@@ -184,8 +184,8 @@ def test_us2_desde_negativo_se_trata_como_cero(tool_cuenta):
 
 
 def test_us2_pertenencia_ajena_no_pagina(tool_cuenta):
-    # [005] número de otra persona ⇒ no_pertenece, sin paginar nada (INV-MPG6).
-    salida = tool_cuenta.invoke({"numero": AJENA_CUENTA})
+    # [009] un id_ref que no resuelve (inventado/ajeno/expirado) ⇒ no_pertenece, sin paginar nada.
+    salida = tool_cuenta.invoke({"id_ref": "acct_inventado_aaaaaaaaaaaaaaaaaaa"})
     assert salida["estado"] == "no_pertenece"
     assert salida["datos"]["movimientos"] == []
 

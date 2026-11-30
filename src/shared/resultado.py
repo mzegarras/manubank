@@ -40,8 +40,12 @@ MENSAJES: dict[str, dict[str, str]] = {
         "ok": "Se encontraron los movimientos del periodo.",
         "sin_movimientos": "No hay movimientos en el periodo indicado.",
         "periodo_invalido": "El periodo indicado no es válido o es un mes futuro.",
-        # no_pertenece es indistinguible de un número inexistente (anti-enumeración, [005]).
-        "no_pertenece": "No se encontró ese producto asociado al cliente.",
+        # no_pertenece es indistinguible de un producto ajeno/inexistente y, desde [009], también de
+        # una referencia (id_ref) que no resuelve o expiró (anti-enumeración). Invita a re-consultar.
+        "no_pertenece": (
+            "No se encontró ese producto asociado al cliente; vuelve a consultar tus cuentas o "
+            "tarjetas y reinténtalo."
+        ),
         "no_autenticado": _GENERICO_NO_AUTENTICADO,
         "error_origen": _GENERICO_ERROR,
     },

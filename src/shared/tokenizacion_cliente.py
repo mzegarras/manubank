@@ -23,6 +23,15 @@ class TokenizacionNoDisponible(Exception):
     """El servicio de tokenización no respondió o devolvió error ⇒ `error_origen` en el MCP."""
 
 
+class ReferenciaNoValida(Exception):
+    """El `id_ref` no resuelve (inexistente/ajeno/otro tipo/expirado) ⇒ `no_pertenece` en el MCP.
+
+    [009] Es **indistinguible** por diseño entre esos casos (anti-enumeración). Se separa de
+    `TokenizacionNoDisponible` para que el handler mapee "referencia inválida" a `no_pertenece` y
+    "servicio caído" a `error_origen`.
+    """
+
+
 @dataclass(frozen=True)
 class Tokenizado:
     id_ref: str
@@ -88,6 +97,12 @@ class TokenizacionHttp:
                 json={"tipo": tipo, "tokens": id_refs},
                 timeout=self._timeout,
             )
+        except Exception as exc:  # fallo de transporte/red ⇒ servicio no disponible
+            raise TokenizacionNoDisponible(str(exc)) from exc
+        # [009] 404 TOKEN_NO_VALIDO = referencia no resoluble (indistinguible) ≠ caída del servicio.
+        if resp.status_code == 404:
+            raise ReferenciaNoValida("la referencia no es válida")
+        try:
             resp.raise_for_status()
             datos = resp.json()
         except Exception as exc:
