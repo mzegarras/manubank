@@ -82,7 +82,8 @@ def test_inv_t3_mostrar_solo_ultimos_4():
     rt = v.emitir(
         contexto=_ctx(conv="c2"), items=[_item("4111-1111-1111-5678", tipo="tarjeta")], ahora=T0
     )
-    assert rt.items[0].mostrar == "**** 5678"
+    # [010] tarjeta usa el patrón de grupos configurable "**** ***** ***** <ult4>".
+    assert rt.items[0].mostrar == "**** ***** ***** 5678"
 
 
 # ── INV-T4: resolución interna ──

@@ -1,0 +1,28 @@
+# Configuración de enmascarado por tipo de recurso ([010]).
+#
+# El campo `masked` que el vault devuelve se genera aplicando una SUSTITUCIÓN regex al valor ya
+# normalizado (sin espacios ni guiones): `re.sub(patron, reemplazo, value)`.
+#   - `patron`:    captura en un grupo (\1, \2, …) los caracteres que se REVELAN.
+#   - `reemplazo`: arma la máscara final; las backreferences insertan lo revelado.
+# Ejemplo (tarjeta): "4111111111111232"  →  "**** ***** ***** 1232".
+#
+# La regla se elige por `type`; si un tipo no aparece aquí, se usa `por_defecto`. Este archivo
+# SOBRESCRIBE los defaults de código (src/tokenizacion/enmascarado.py: MASCARAS_POR_DEFECTO).
+#
+# Guardrail de seguridad (INV-T16): pase lo que pase en esta config, el servicio NUNCA revela más
+# de 4 caracteres consecutivos del valor original (tope duro en código, NO configurable aquí). Una
+# regla mal escrita que revelaría de más se degrada a una máscara segura. Ver enmascarado.py.
+
+mascaras:
+  cuenta:
+    patron: '^.*(\d{4})$'
+    reemplazo: '*** \1'
+  tarjeta:
+    patron: '^.*(\d{4})$'
+    reemplazo: '**** ***** ***** \1'
+  cliente:
+    patron: '^.*(\d{4})$'
+    reemplazo: '*** \1'
+  por_defecto:
+    patron: '^.*(\d{4})$'
+    reemplazo: '*** \1'

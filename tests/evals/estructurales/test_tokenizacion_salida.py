@@ -24,7 +24,7 @@ def test_cuentas_sin_pii_con_id_ref_y_mostrar(core_demo):
     for c in salida["datos"]["cuentas"]:
         assert "numero_cuenta" not in c
         assert c["id_ref"].startswith("acct_")
-        assert c["mostrar"].startswith("*** ")
+        assert c["masked"].startswith("*** ")
 
 
 def test_tarjetas_sin_pii_con_id_ref_y_mostrar(core_demo_tarjetas):
@@ -35,4 +35,4 @@ def test_tarjetas_sin_pii_con_id_ref_y_mostrar(core_demo_tarjetas):
     for t in salida["datos"]["tarjetas"]:
         assert "numero_tarjeta" not in t
         assert t["id_ref"].startswith("card_")
-        assert t["mostrar"].startswith("**** ")
+        assert t["masked"].startswith("**** ")

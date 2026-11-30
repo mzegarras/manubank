@@ -30,6 +30,8 @@ class Config:
     token_ttl_segundos: int
     conversacion_ttl_segundos: int
     conversacion_ttl_abs_segundos: int
+    # [010] Ruta del YAML de reglas de enmascarado del vault. None ⇒ el empaquetado por defecto.
+    mascaras_path: str | None
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -60,4 +62,5 @@ def cargar_config() -> Config:
         conversacion_ttl_abs_segundos=int(
             os.getenv("MANUBANK_CONVERSACION_TTL_ABS_SEGUNDOS", "28800")
         ),
+        mascaras_path=os.getenv("MANUBANK_MASCARAS_PATH"),
     )

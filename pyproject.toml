@@ -11,9 +11,11 @@ dependencies = [
     "pyjwt>=2.8",
     "pydantic>=2",
     # [008] Servicio interno de tokenización (vault): almacén Redis + servicio HTTP FastAPI.
+    # [010] Reglas de enmascarado por tipo en YAML (mascaras.yaml).
     "redis>=5",
     "fastapi>=0.110",
     "uvicorn>=0.29",
+    "pyyaml>=6",
 ]
 
 [project.optional-dependencies]

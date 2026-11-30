@@ -26,7 +26,7 @@ def test_sec001_la_pii_ya_no_llega_a_la_salida_de_la_tool(core_demo):
     cuenta = salida["datos"]["cuentas"][0]
     assert "numero_cuenta" not in cuenta
     assert cuenta["id_ref"].startswith("acct_")
-    assert cuenta["mostrar"] == "*** 1234"  # solo los últimos 4
+    assert cuenta["masked"] == "*** 1234"  # solo los últimos 4
 
 
 def test_auditoria_de_negocio_si_queda_sin_pii(core_demo, caplog):

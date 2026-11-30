@@ -68,7 +68,7 @@ class TokenizacionHttp:
         import httpx
 
         cuerpo = {
-            "items": [{"ref": str(i), "tipo": tipo, "valor": v} for i, v in enumerate(valores)]
+            "items": [{"ref": str(i), "type": tipo, "value": v} for i, v in enumerate(valores)]
         }
         try:
             resp = httpx.post(
@@ -83,7 +83,7 @@ class TokenizacionHttp:
             raise TokenizacionNoDisponible(str(exc)) from exc
         por_ref = {item["ref"]: item for item in datos["items"]}
         return [
-            Tokenizado(id_ref=por_ref[str(i)]["id_ref"], mostrar=por_ref[str(i)]["mostrar"])
+            Tokenizado(id_ref=por_ref[str(i)]["id_ref"], mostrar=por_ref[str(i)]["masked"])
             for i in range(len(valores))
         ]
 
@@ -94,7 +94,7 @@ class TokenizacionHttp:
             resp = httpx.post(
                 f"{self._base_url}/v1/tokens/resolve",
                 headers=self._headers(jwt_usuario),
-                json={"tipo": tipo, "tokens": id_refs},
+                json={"type": tipo, "tokens": id_refs},
                 timeout=self._timeout,
             )
         except Exception as exc:  # fallo de transporte/red ⇒ servicio no disponible
@@ -107,5 +107,5 @@ class TokenizacionHttp:
             datos = resp.json()
         except Exception as exc:
             raise TokenizacionNoDisponible(str(exc)) from exc
-        por_token = {item["token"]: item["valor"] for item in datos["items"]}
+        por_token = {item["token"]: item["value"] for item in datos["items"]}
         return [por_token[t] for t in id_refs]

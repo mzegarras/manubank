@@ -36,7 +36,7 @@ def test_inv_m2_pertenencia_por_jwt(core_demo: CoreCuentasFake):
     assert len(r1.cuentas) == 1
     assert not hasattr(r1.cuentas[0], "numero_cuenta")
     assert r1.cuentas[0].id_ref.startswith("acct_")
-    assert r1.cuentas[0].mostrar == "*** 1234"
+    assert r1.cuentas[0].masked == "*** 1234"
 
     r2 = _consultar(core_demo, "cli-002")
     assert r2.resultado == "sin_cuentas"

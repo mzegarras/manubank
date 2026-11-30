@@ -1,7 +1,7 @@
 """Servicio HTTP interno de tokenización (`[008]`, FastAPI + uvicorn).
 
 Endpoints genéricos (contracts/tokenizacion.servicio.md):
-  POST   /v1/tokens            → emite id_ref + mostrar
+  POST   /v1/tokens            → emite id_ref + masked
   POST   /v1/tokens/resolve    → resuelve id_ref a valor (uso interno)
   DELETE /v1/conversations/{id}→ revoca toda la conversación (idempotente)
 
@@ -25,6 +25,7 @@ from fastapi import FastAPI, Header, HTTPException, Response
 from src.shared.config import cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
 from src.tokenizacion.almacen import AlmacenRedis
+from src.tokenizacion.enmascarado import cargar_mascaras
 from src.tokenizacion.models import (
     RespuestaEmitir,
     RespuestaResolver,
@@ -40,6 +41,7 @@ _vault = VaultTokenizacion(
     token_ttl=_config.token_ttl_segundos,
     conv_ttl=_config.conversacion_ttl_segundos,
     conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
+    mascaras=cargar_mascaras(_config.mascaras_path),
 )
 
 app = FastAPI(title="Servicio de tokenización ManuBank", version="0.5.0")
@@ -86,15 +88,15 @@ def emitir_tokens(
     contexto = _contexto(x_user_token)
     scopes = _scopes(authorization)
     for item in solicitud.items:
-        _exigir_scope(scopes, item.tipo, "emitir")
-    items = [EntradaTok(ref=i.ref, tipo=i.tipo, valor=i.valor) for i in solicitud.items]
+        _exigir_scope(scopes, item.type, "emitir")
+    items = [EntradaTok(ref=i.ref, tipo=i.type, valor=i.value) for i in solicitud.items]
     try:
         resultado = _vault.emitir(contexto=contexto, items=items, ahora=datetime.now(UTC))
     except SolicitudInvalida as exc:
         raise HTTPException(status_code=400, detail="SOLICITUD_INVALIDA") from exc
     return RespuestaEmitir(
         conversacion_expira_en=resultado.conversacion_expira_en,
-        items=[{"ref": s.ref, "id_ref": s.id_ref, "mostrar": s.mostrar} for s in resultado.items],
+        items=[{"ref": s.ref, "id_ref": s.id_ref, "masked": s.mostrar} for s in resultado.items],
     )
 
 
@@ -105,7 +107,7 @@ def resolver_tokens(
     authorization: str | None = Header(default=None),
 ) -> RespuestaResolver:
     contexto = _contexto(x_user_token)
-    _exigir_scope(_scopes(authorization), solicitud.tipo, "resolver")
+    _exigir_scope(_scopes(authorization), solicitud.type, "resolver")
     try:
         resultado = _vault.resolver(
             contexto=contexto, id_refs=solicitud.tokens, ahora=datetime.now(UTC)
@@ -115,7 +117,7 @@ def resolver_tokens(
         raise HTTPException(status_code=404, detail="TOKEN_NO_VALIDO") from exc
     return RespuestaResolver(
         conversacion_expira_en=resultado.conversacion_expira_en,
-        items=[{"token": t, "valor": v} for t, v in zip(solicitud.tokens, resultado.valores)],
+        items=[{"token": t, "value": v} for t, v in zip(solicitud.tokens, resultado.valores)],
     )
 
 
