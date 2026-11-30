@@ -44,6 +44,22 @@ _tokenizador = _construir_tokenizador()
 mcp = MCPServer("mcp-cuentas")
 
 
+class OrigenNoDisponibleError(Exception):
+    """[011] D-ERR: fallo de origen (vault/core) señalado a nivel de protocolo MCP.
+
+    Al propagarse como `isError`, el gateway marca el span de la herramienta con estado de error
+    (FR-011/SC-007) y el agente lo mapea a `error_origen` (INV-A9). Mensaje genérico, sin PII.
+    """
+
+
+def _señalar_error_origen(resultado: str) -> None:
+    """Convierte el estado `error_origen` en un error de protocolo (span en error). El resto de
+    estados —incluidos los de negocio como `sin_cuentas`/`no_pertenece`— se devuelven normalmente.
+    """
+    if resultado == "error_origen":
+        raise OrigenNoDisponibleError("origen no disponible")
+
+
 @mcp.tool()
 def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
     """Devuelve las cuentas del cliente autenticado (resumen con id_ref + número enmascarado, [008]).
@@ -61,10 +77,12 @@ def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
         jwt_algoritmo=_config.jwt_algoritmo,
         timestamp=datetime.now(UTC).isoformat(),
     )
-    return {
+    salida = {
         "resultado": respuesta.resultado,
         "cuentas": [c.model_dump(mode="json") for c in respuesta.cuentas],
     }
+    _señalar_error_origen(respuesta.resultado)  # [011] D-ERR
+    return salida
 
 
 @mcp.tool()
@@ -104,7 +122,7 @@ def consultar_movimientos_cuenta_tool(
         id_ref=id_ref,
         desde=desde,
     )
-    return {
+    salida = {
         "resultado": respuesta.resultado,
         "periodo": (
             {"anio": respuesta.periodo.anio, "mes": respuesta.periodo.mes}
@@ -116,6 +134,8 @@ def consultar_movimientos_cuenta_tool(
         "hay_mas": respuesta.hay_mas,
         "periodo_asumido": respuesta.periodo_asumido,
     }
+    _señalar_error_origen(respuesta.resultado)  # [011] D-ERR
+    return salida
 
 
 if __name__ == "__main__":

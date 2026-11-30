@@ -74,7 +74,40 @@ def test_agente_solo_en_red_de_borde_y_apunta_al_gateway():
     assert agent["environment"]["MANUBANK_MCP_GATEWAY_URL"] == "http://agentgateway:3000/mcp"
 
 
-def test_gateway_en_ambas_redes():
+def test_gateway_en_borde_interna_y_observabilidad():
+    # [011] El gateway suma la red de observabilidad (exporta trazas a Jaeger) además de borde e
+    # interna. Sigue SIN tocar la red del vault (Principio X; ver test_gateway_no_toca_la_red_del_vault).
     compose = _cargar()
     redes = set(compose["services"]["agentgateway"]["networks"])
-    assert redes == {"manubank-borde", "manubank-interna"}
+    assert redes == {"manubank-borde", "manubank-interna", "manubank-observabilidad"}
+
+
+def test_jaeger_solo_en_observabilidad_y_ui_al_host():
+    # [011] FR-013/SEC-006: Jaeger vive solo en la red de observabilidad (con el gateway); su UI
+    # (16686) se publica al host para pruebas, pero el receptor OTLP (4317) NO se publica.
+    compose = _cargar()
+    jaeger = compose["services"]["jaeger"]
+    assert jaeger["networks"] == ["manubank-observabilidad"]
+    publicados = {str(p).split(":")[0] for p in jaeger.get("ports", [])}
+    assert "16686" in publicados  # UI
+    assert "4317" not in publicados  # OTLP no se expone al host
+
+
+def test_agente_no_esta_en_observabilidad():
+    # [011] INV-A3/FR-013: añadir Jaeger NO mete al agente en la red de observabilidad; el agente
+    # no alcanza Jaeger ni, por su medio, a MCP/vault.
+    compose = _cargar()
+    assert "manubank-observabilidad" not in compose["services"]["agent"]["networks"]
+
+
+def test_llm_gateway_clave_del_proveedor_solo_en_el_gateway():
+    # [011] FR-002/INV-A2: el agente sale al modelo por el gateway y NO custodia la clave del
+    # proveedor; el gateway sí la recibe (desde el .env del host).
+    compose = _cargar()
+    agent = compose["services"]["agent"]
+    gateway = compose["services"]["agentgateway"]
+    assert agent["environment"]["MANUBANK_LLM_GATEWAY_URL"] == "http://agentgateway:3000"
+    # El agente anula la clave del proveedor (aunque el .env la defina para el gateway).
+    assert agent["environment"]["ANTHROPIC_API_KEY"] == ""
+    # El gateway sí la referencia (inyectada desde el entorno del host).
+    assert "ANTHROPIC_API_KEY" in gateway["environment"]

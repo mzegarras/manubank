@@ -16,6 +16,11 @@ dependencies = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "pyyaml>=6",
+    # [011] Observabilidad del agente: SOLO propagación de contexto (sin exportador). El gateway
+    # es el que emite las trazas a Jaeger; el agente únicamente inyecta traceparent vía httpx.
+    "opentelemetry-api>=1.20",
+    "opentelemetry-sdk>=1.20",
+    "opentelemetry-instrumentation-httpx>=0.40b0",
 ]
 
 [project.optional-dependencies]

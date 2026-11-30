@@ -6,15 +6,22 @@
 # MCP de Cuentas. Todo su tráfico MCP pasa por **agentgateway**, que exige credencial de
 # aplicación y proxya al MCP por la red interna.
 #
+# Feature 011 (LLM Gateway + trazabilidad): el agente tampoco habla con Anthropic directamente —
+# el MODELO también sale por agentgateway, que custodia la ANTHROPIC_API_KEY y emite trazas OTLP
+# (spans de modelo y herramienta) a **jaeger**. El agente solo propaga el contexto de traza.
+#
 # Redes:
 #   - manubank-borde:   agent + agentgateway   (el agente solo alcanza el gateway)
 #   - manubank-interna: agentgateway + mcp-cuentas + mcp-tarjetas (el agente NO está aquí; sin puerto de host)
 #   - manubank-vault:   mcp-cuentas + mcp-tarjetas + tokenizacion + redis ([008]; NI el agente NI el
 #                       gateway están aquí → el vault solo es alcanzable por los MCP, Principio X)
+#   - manubank-observabilidad: agentgateway + jaeger ([011]; el agente NO está aquí → Jaeger no
+#                       le abre ruta a MCP/vault, FR-013)
 #
 # ⚠️ SEC-001/003 CERRADAS ([008]): los MCP tokenizan el número contra el vault; el agente ya no ve PII.
 # ⚠️ SEC-002 (WARNING.MD): tramo gateway→MCP sin token de aplicación (defensa por red interna).
 # ⚠️ SEC-005 (WARNING.MD): tramo MCP→tokenización sin token de aplicación verificado (red privada).
+# ⚠️ SEC-006 ([011], WARNING.MD): la UI de Jaeger se publica al host sin autenticación (solo prueba).
 
 services:
   # MCP de Cuentas: publica consultar_cuentas por streamable-http. Solo alcanzable por el
@@ -94,13 +101,18 @@ services:
   # "aún no listo" la maneja el agente de forma elegante (conexión fallida → error_origen).
   # Readiness externa (quickstart): http://localhost:15021/healthz/ready
   agentgateway:
-    image: cr.agentgateway.dev/agentgateway:latest
+    # [011] Versión fijada (spike T005 / INV-G11): no usar `latest` para que el esquema del
+    # config.yaml (bloques llm + tracing) sea reproducible. Confirmar el tag exacto del registro.
+    image: cr.agentgateway.dev/agentgateway:1.7.0
     command: ["-f", "/config.yaml"]
     volumes:
       - ./gateway/agentgateway/config.yaml:/config.yaml:ro
     environment:
       # Clave esperada por la política apiKey del config.yaml ($MANUBANK_GATEWAY_API_KEY).
       MANUBANK_GATEWAY_API_KEY: ${MANUBANK_GATEWAY_API_KEY:-token-de-prueba-agente}
+      # [011] LLM Gateway: la clave del proveedor del modelo vive SOLO aquí (FR-002 / INV-G1).
+      # El agente NO la recibe. Viene del .env del host.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Consola de admin: por defecto bindea a 127.0.0.1 (solo loopback del contenedor). Para
       # alcanzarla desde el host hay que bindear a 0.0.0.0. ⚠️ La consola NO tiene autenticación
       # y expone endpoints de apagado y volcado de config: SOLO para inspección local/pruebas.
@@ -112,12 +124,29 @@ services:
     depends_on:
       - mcp-cuentas
       - mcp-tarjetas
+      - jaeger
     networks:
       - manubank-borde
       - manubank-interna
+      # [011] Red de observabilidad: el gateway exporta trazas OTLP a Jaeger por aquí. El agente
+      # NO está en esta red → añadir Jaeger no le abre ruta a MCP/vault (FR-013 / INV-A3).
+      - manubank-observabilidad
 
-  # Agente conversacional (LangChain + Claude). Lee ANTHROPIC_API_KEY y la credencial del .env.
-  # Su ÚNICO destino MCP es el gateway (no conoce la dirección interna del MCP) — INV-A1.
+  # [011] Jaeger (all-in-one): recibe trazas OTLP del gateway y las expone en su UI. Solo en la
+  # red de observabilidad (con el gateway); SIN el agente. UI publicada al host SOLO para pruebas
+  # (SEC-006). El receptor OTLP (4317) no se publica al host: solo lo alcanza el gateway.
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # ⚠️ UI de Jaeger (http://localhost:16686) — SIN auth, solo local (SEC-006)
+    networks:
+      - manubank-observabilidad
+
+  # Agente conversacional (LangChain + Claude). [011] Su ÚNICO egress es el gateway, tanto para el
+  # modelo (LLM Gateway) como para las herramientas (MCP) — INV-A1. NO custodia la clave del
+  # proveedor del modelo (vive en el gateway) — INV-A2.
   agent:
     build:
       context: .
@@ -132,6 +161,14 @@ services:
       MANUBANK_MCP_GATEWAY_URL: http://agentgateway:3000/mcp
       # Credencial de aplicación agente→gateway (FR-011). Debe coincidir con la del gateway.
       MANUBANK_GATEWAY_APP_TOKEN: ${MANUBANK_GATEWAY_APP_TOKEN:-token-de-prueba-agente}
+      # [011] El modelo también sale por el gateway (LLM Gateway). base_url sin /v1/messages (lo
+      # añade el SDK). El agente usa el token de aplicación como credencial, no la clave real.
+      MANUBANK_LLM_GATEWAY_URL: http://agentgateway:3000
+      # [011] Propaga el contexto de traza (traceparent + x-conversation-id). No exporta a Jaeger.
+      MANUBANK_TRACING_ENABLED: "true"
+      # [011] El agente NO custodia la clave del proveedor (vive en el gateway, FR-002). Se anula
+      # aquí aunque el .env la defina para el gateway.
+      ANTHROPIC_API_KEY: ""
     depends_on:
       # Ordena el arranque: el agente parte tras el gateway. Si aún no está listo, el agente
       # informa indisponibilidad (error_origen) en vez de dar por buena la consulta (FR-007).
@@ -148,4 +185,8 @@ networks:
   # [008] Red privada del vault: solo mcp-cuentas, mcp-tarjetas, tokenizacion y redis. NI el agente
   # NI el gateway la alcanzan → el vault y Redis quedan aislados del borde (Principio X).
   manubank-vault:
+    driver: bridge
+  # [011] Red de observabilidad: solo agentgateway + jaeger. El agente NO la comparte → añadir
+  # Jaeger no abre ruta del agente a MCP/vault/almacén; el aislamiento se mantiene (FR-013).
+  manubank-observabilidad:
     driver: bridge

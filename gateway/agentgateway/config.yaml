@@ -1,17 +1,59 @@
-# agentgateway — frontera de confianza del agente ManuBank (Principio IV, feature 002).
+# agentgateway — frontera de confianza del agente ManuBank (Principio IV/X, features 002 y 011).
 #
-# Proxy MCP: recibe MCP del agente en :3000, exige credencial de aplicación (apiKey, mode
-# strict) y lo reenvía por streamable-http al MCP de Cuentas por la red interna.
+# [011] Ahora es LLM Gateway + MCP Gateway: único egress del agente tanto para el MODELO como
+# para las herramientas. Recibe MCP del agente en :3000 y la API del modelo en /v1/messages;
+# exige credencial de aplicación en el borde y emite TRAZAS OTLP hacia Jaeger (spans de modelo y
+# de herramienta) — sin código propio, solo configuración.
 #
-# Qué se publica: las capacidades destinadas al agente (cuentas y, desde 003, tarjetas) como
-# targets MCP. Qué NO: el core bancario y el servicio de tokenización (ni son targets ni
-# comparten la red de borde) — FR-005 / INV-G4.
+# Qué se publica: las capacidades destinadas al agente (cuentas y tarjetas) como targets MCP y el
+# proveedor del modelo (Anthropic). Qué NO: el core bancario y el servicio de tokenización (ni son
+# targets ni comparten la red de borde) — FR-005/FR-014 / INV-G4/G10.
 #
-# Secretos: la clave de apiKey viene por entorno ($MANUBANK_GATEWAY_API_KEY), NUNCA inline real.
+# Secretos (solo por entorno, NUNCA inline real): $MANUBANK_GATEWAY_API_KEY (borde) y, [011],
+# $ANTHROPIC_API_KEY (clave del proveedor del modelo; vive SOLO aquí — FR-002 / INV-G1).
 #
-# ⚠️ SEC-002 (ver WARNING.MD): el tramo gateway→MCP no lleva token de aplicación; se apoya en
-#    aislamiento de red. Aceptada (temporal), solo entorno de prueba.
+# ⚠️ SEC-002 (WARNING.MD): el tramo gateway→MCP no lleva token de aplicación (aislamiento de red).
+# ⚠️ SEC-006 (WARNING.MD): la UI de Jaeger se expone al host sin auth (solo prueba).
+#
+# NOTA DE VERSIÓN [011] (spike T005): imagen fijada a agentgateway 1.7.0. La ubicación exacta del
+# bloque de tracing (`frontendPolicies.tracing` vs `config.tracing`) y la forma del bloque `llm`
+# se validan contra esa versión al levantar el entorno (quickstart). Si el esquema difiere, migrar
+# a la forma `gateways:`/`routes:`/`backends:` equivalente sin cambiar el comportamiento observable.
 # yaml-language-server: $schema=https://agentgateway.dev/schema/config
+
+# [011] Backend del modelo (Anthropic). La clave del proveedor se referencia SOLO aquí (FR-002).
+# El agente llama con modelo "anthropic/<modelo>"; el gateway quita el prefijo antes de reenviar.
+llm:
+  models:
+    - name: "anthropic/*"
+      provider: anthropic
+      params:
+        apiKey: "$ANTHROPIC_API_KEY"
+      transformation:
+        model: llmRequest.model.stripPrefix("anthropic/")
+  # Auth de borde de la ruta del modelo (agente→gateway): misma clase que MCP (FR-004 / INV-G2).
+  # El agente presenta el token de aplicación; el gateway inyecta la clave real del proveedor.
+  policies:
+    apiKey:
+      mode: strict
+      keys:
+        - key: "$MANUBANK_GATEWAY_API_KEY"
+
+# [011] Trazas OTLP → Jaeger. Un span por llamada al modelo y uno por herramienta (INV-G3/G4).
+# Continúa la traza entrante del agente (traceparent) y la propaga a los MCP (INV-G5). Muestreo
+# completo para que cada turno aparezca siempre (FR-020 / INV-G7). conversation.id desde la
+# cabecera no sensible x-conversation-id (FR-009 / INV-G6); remove de atributos sensibles y SIN
+# captura de contenido de mensajes/resultados (FR-017/FR-018 / INV-G8).
+frontendPolicies:
+  tracing:
+    host: jaeger:4317
+    randomSampling: true
+    attributes:
+      conversation.id: 'request.headers["x-conversation-id"]'
+    remove:
+      - client.address
+      - network.protocol.version
+
 mcp:
   port: 3000
   policies:

@@ -24,14 +24,21 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md).
 - **Tokenización de PII** (servicio interno `src/tokenizacion/`): las consultas de cuentas y tarjetas
   ya **no** devuelven el número en claro, sino una **referencia opaca** (`id_ref`) + el número
-  **enmascarado** (`mostrar`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
+  **enmascarado** (`masked`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
   gateway— y guarda la relación `id_ref → valor` en **Redis** con vigencia de **15 min**; el valor
   real solo lo resuelve el MCP, nunca el agente. Ver [`specs/008-tokenizacion-pii`](specs/008-tokenizacion-pii/spec.md).
+- **LLM Gateway + trazabilidad** (`[011]`): el agente tampoco llama a Claude directamente —el
+  **modelo** también sale por el gateway, que custodia la `ANTHROPIC_API_KEY`—, y agentgateway emite
+  **trazas** (un span por llamada al modelo y uno por herramienta) hacia **Jaeger** para ver una
+  conversación completa. Las trazas solo llevan metadatos (modelo, tokens, herramienta, duración,
+  estado) y se correlacionan por `conversacionId`: **nunca** número/`id_ref`/`sub`/glosa/tokens ni
+  contenido de mensajes. Ver [`specs/011-trazabilidad-llm-gateway`](specs/011-trazabilidad-llm-gateway/spec.md).
 
-El agente **solo** alcanza los MCP a través del gateway (frontera de confianza, Principio IV): el
-gateway exige una credencial de aplicación y los MCP quedan aislados en una red interna sin puerto
-de host. Cada capacidad nueva se publica como un **target** más del mismo gateway, sin que el
-agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
+El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
+(frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
+quedan aislados en una red interna sin puerto de host. Cada capacidad nueva se publica como un
+**target** más del mismo gateway, sin que el agente conozca su dirección interna. Ver
+[`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
 
 ### Diagrama de componentes
 
@@ -41,8 +48,8 @@ flowchart LR
         agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta"]
     end
 
-    subgraph frontera["Frontera de confianza"]
-        gw["MCP Gateway<br/>(agentgateway)<br/>exige credencial de aplicación"]
+    subgraph frontera["Frontera de confianza / egress único"]
+        gw["LLM + MCP Gateway<br/>(agentgateway)<br/>exige credencial de aplicación<br/>custodia ANTHROPIC_API_KEY · emite trazas"]
     end
 
     subgraph red_interna["Red interna (sin puerto de host)"]
@@ -56,9 +63,15 @@ flowchart LR
         redis[("Redis")]
     end
 
-    agente -- "JWT de usuario (ligado al contexto)<br/>+ credencial de aplicación" --> gw
+    subgraph red_obs["Red manubank-observabilidad (sin el agente)"]
+        jaeger["Jaeger<br/>trazas: spans de modelo y herramienta<br/>sin PII · UI solo prueba"]
+    end
+
+    agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · JWT + credencial de app<br/>+ traceparent + x-conversation-id" --> gw
+    gw -- "llamada al modelo (clave real)" --> anthropic["Proveedor del modelo<br/>(Anthropic)"]
     gw -- "target: cuentas" --> mcp_c
     gw -- "target: tarjetas" --> mcp_t
+    gw -- "trazas OTLP (metadatos)" --> jaeger
     mcp_c -- "JWT de usuario" --> core
     mcp_t -- "JWT de usuario" --> core
     mcp_c -- "tokeniza salida / resuelve id_ref" --> vault
@@ -67,7 +80,8 @@ flowchart LR
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
-> (con `id_ref` + enmascarado, no el número). El vault **no** es alcanzable por el gateway (Principio X).
+> (con `id_ref` + `masked`, no el número). El vault **no** es alcanzable por el gateway (Principio X), y
+> `[011]` el **agente** no comparte la red de Jaeger (añadir trazas no le abre ruta a MCP/vault).
 
 
 > ⚠️ **Brechas** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
@@ -82,6 +96,9 @@ flowchart LR
 >   tokenizar la salida de movimientos y **sanear la glosa**.
 > - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
 >   (se apoya en la red privada `manubank-vault`; análoga a SEC-002).
+> - **SEC-006** (`[011]`): la **UI de Jaeger** se publica al host **sin autenticación** (solo prueba);
+>   las trazas no llevan PII ni contenido. (Y **SEC-007** queda *condicional*: pendiente de verificar
+>   en runtime que la versión fijada del gateway no capture el contenido de mensajes.)
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
@@ -120,10 +137,12 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta la frontera + los MCP + el vault de tokenización y Redis (sin el agente todavía):
-docker compose up -d --build mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway
+# 1) Levanta la frontera + los MCP + el vault de tokenización y Redis + Jaeger (sin el agente todavía):
+docker compose up -d --build mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway jaeger
 #    (tokenizacion y redis viven en la red privada manubank-vault, solo alcanzable por los MCP;
 #     en Docker los MCP usan el vault REAL: MANUBANK_TOKENIZACION_FAKE=false)
+#    [011] Jaeger recibe las trazas del gateway; su UI (solo prueba) está en http://localhost:16686
+#    La ANTHROPIC_API_KEY la consume el servicio `agentgateway` (LLM Gateway), no el agente.
 
 # 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
 #    Nota: el servicio `agent` NO se construye en el paso 1; usa --build (o `docker compose build
@@ -218,7 +237,7 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **168 passed, 12 skipped, 1 xfailed**.
+Se espera **195 passed, 12 skipped, 1 xfailed**.
 
 - Los **12 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia).

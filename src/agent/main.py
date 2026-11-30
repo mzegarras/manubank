@@ -24,7 +24,9 @@ import jwt
 from src.agent.app import construir_agente
 from src.agent.clients.mcp_cuentas_http import McpCuentasHttp
 from src.agent.clients.mcp_tarjetas_http import McpTarjetasHttp
+from src.agent.observabilidad import init_observabilidad, span_turno
 from src.shared.config import cargar_config
+from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
 
 # Banderas que activan el modo interactivo (REPL) en vez de responder un solo mensaje.
 _FLAGS_INTERACTIVO = {"-i", "--interactivo", "repl"}
@@ -62,24 +64,44 @@ def _jwt_demo() -> str:
     )
 
 
+def _conversacion_id_demo(jwt_usuario: str, config) -> str | None:
+    """[011] conversacionId para correlación de trazas (cabecera no sensible; nunca el sub)."""
+    try:
+        return validar_jwt(
+            jwt_usuario, secret=config.jwt_secret, algoritmo=config.jwt_algoritmo
+        ).conversacion_id
+    except ContextoInvalido:
+        return None
+
+
 def _construir_agente_demo():
     """Arma el agente de demo conectado a los MCP a través del gateway."""
     config = cargar_config()
+    # [011] Activa la propagación de contexto de traza (no-op si MANUBANK_TRACING_ENABLED=false).
+    init_observabilidad(config)
 
     # El endpoint del gateway (agentgateway). El agente nunca apunta al MCP directamente.
     url_mcp = os.getenv("MANUBANK_MCP_GATEWAY_URL", config.mcp_gateway_url).rstrip("/")
     if not url_mcp.endswith("/mcp"):
         url_mcp = f"{url_mcp}/mcp"
 
+    jwt_usuario = _jwt_demo()
+    # [011] conversacionId para la cabecera x-conversation-id de correlación de trazas (INV-A6).
+    conv_id = _conversacion_id_demo(jwt_usuario, config)
+
     # Credencial de aplicación agente→gateway (frontera de confianza, FR-011). Ambos clientes
     # apuntan a la MISMA URL del gateway (multi-target); el agente no conoce la dirección interna
     # de ningún MCP.
-    cliente_cuentas = McpCuentasHttp(url_mcp, app_token=config.gateway_app_token)
-    cliente_tarjetas = McpTarjetasHttp(url_mcp, app_token=config.gateway_app_token)
+    cliente_cuentas = McpCuentasHttp(
+        url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id
+    )
+    cliente_tarjetas = McpTarjetasHttp(
+        url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id
+    )
     return construir_agente(
         cliente_cuentas=cliente_cuentas,
         cliente_tarjetas=cliente_tarjetas,
-        jwt_usuario=_jwt_demo(),
+        jwt_usuario=jwt_usuario,
         config=config,
     )
 
@@ -90,7 +112,9 @@ def _contenido(mensaje) -> str:
 
 def _responder_una_vez(agente, mensaje: str) -> None:
     """Modo clásico: un mensaje, una respuesta, y termina."""
-    resultado = agente.invoke({"messages": [("user", mensaje)]})
+    # [011] Un turno = una traza (span raíz "turno"); no-op si el tracing está desactivado.
+    with span_turno():
+        resultado = agente.invoke({"messages": [("user", mensaje)]})
     # create_agent devuelve un estado con 'messages'; el último es la respuesta del agente.
     print(_contenido(resultado["messages"][-1]))
 
@@ -117,7 +141,9 @@ def _repl(agente) -> None:
             print("¡Hasta luego!")
             return
         historial.append(("user", texto))
-        resultado = agente.invoke({"messages": historial})
+        # [011] Cada turno del REPL es una traza independiente (span raíz "turno").
+        with span_turno():
+            resultado = agente.invoke({"messages": historial})
         # Conserva el estado completo (incluye respuestas y llamadas a tools) para el siguiente turno.
         historial = resultado["messages"]
         print(f"\nManuBank> {_contenido(historial[-1])}")

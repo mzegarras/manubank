@@ -23,6 +23,47 @@ from src.agent.tools.consultar_movimientos_tarjeta import (
 from src.agent.tools.consultar_tarjetas import McpTarjetasClient
 from src.agent.tools.consultar_tarjetas import construir_tool as construir_tool_tarjetas
 from src.shared.config import Config, cargar_config
+from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+
+
+def _conversacion_id(jwt_usuario: str | None, config: Config) -> str | None:
+    """[011] conversacionId para correlación de trazas (cabecera no sensible, nunca el sub).
+
+    Best-effort: si el JWT no es legible, se omite la cabecera (la traza no se correlaciona por
+    conversación pero la consulta funciona). No es un control de seguridad — FR-009/FR-019.
+    """
+    if not jwt_usuario:
+        return None
+    try:
+        return validar_jwt(
+            jwt_usuario, secret=config.jwt_secret, algoritmo=config.jwt_algoritmo
+        ).conversacion_id
+    except ContextoInvalido:
+        return None
+
+
+def _construir_llm(config: Config, jwt_usuario: str | None) -> ChatAnthropic:
+    """[011] LLM Gateway: el modelo sale por el gateway, nunca directo a Anthropic.
+
+    Cuando hay `llm_gateway_url`, se apunta `base_url` al gateway, se antepone `anthropic/` al
+    modelo (el gateway quita el prefijo) y se presenta el **token de aplicación** del borde como
+    credencial — NO la clave del proveedor, que vive solo en el gateway (INV-A1/A2). Se adjunta el
+    `conversacionId` como cabecera `x-conversation-id` para la correlación de trazas (INV-A6).
+    Sin `llm_gateway_url` se conserva el comportamiento previo (SDK por defecto, clave del entorno).
+    """
+    if not config.llm_gateway_url:
+        return ChatAnthropic(model=config.modelo_claude, timeout=None, stop=None)
+
+    conv_id = _conversacion_id(jwt_usuario, config)
+    default_headers = {"x-conversation-id": conv_id} if conv_id else None
+    return ChatAnthropic(
+        model=f"anthropic/{config.modelo_claude}",
+        base_url=config.llm_gateway_url,
+        api_key=config.gateway_app_token,
+        default_headers=default_headers,
+        timeout=None,
+        stop=None,
+    )
 
 
 def construir_agente(
@@ -35,11 +76,12 @@ def construir_agente(
     """Construye el agente. Invocar con `agente.invoke({"messages": [("user", texto)]})`.
 
     `jwt_usuario` es el contexto de seguridad firmado de la conversación; se liga a cada tool,
-    no al LLM. La credencial de Claude se lee del entorno (ANTHROPIC_API_KEY).
+    no al LLM. [011] El tráfico del modelo sale por el gateway (LLM Gateway); el agente ya no
+    custodia la credencial del proveedor (vive en el gateway).
     """
     config = config or cargar_config()
 
-    llm = ChatAnthropic(model=config.modelo_claude, timeout=None, stop=None)
+    llm = _construir_llm(config, jwt_usuario)
     tools = [
         construir_tool_cuentas(cliente_cuentas, jwt_usuario=jwt_usuario),
         construir_tool_tarjetas(cliente_tarjetas, jwt_usuario=jwt_usuario),
