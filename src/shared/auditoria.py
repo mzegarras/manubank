@@ -14,6 +14,11 @@ cambian (el periodo es `None` por defecto). FR-014: registrar "qué producto (op
 producto que no está entre los del `sub`: ajeno o inexistente). El registro de ese intento NUNCA
 incluye el número del producto ni datos del recurso (FR-009): solo operacion, resultado,
 num_items=0 y periodo. Los sitios de llamada de 001/003/004 no cambian.
+
+[008] Ampliación aditiva para tokenización: `Resultado` suma `token_invalido` (resolución de un
+`id_ref` inexistente/expirado/ajeno). El servicio de tokenización reutiliza esta función para
+auditar `tokenizar`/`resolver_token`/`cerrar_conversacion` sin PII (nunca el valor, el `id_ref` ni el
+`mostrar`). No se añaden campos: los registros siguen siendo neutros de capacidad.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ Resultado = Literal[
     "no_autenticado",
     "error_origen",
     "periodo_invalido",
+    "token_invalido",  # [008] resolución de un id_ref inválido/expirado/ajeno (neutro, sin revelar causa)
 ]
 
 

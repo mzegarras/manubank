@@ -44,8 +44,26 @@ def test_mcp_cuentas_aislado_sin_puerto_de_host():
     mcp = compose["services"]["mcp-cuentas"]
     # FR-006: sin puerto de host.
     assert "ports" not in mcp or not mcp["ports"]
-    # Solo en la red interna; el agente no comparte esa red.
-    assert mcp["networks"] == ["manubank-interna"]
+    # [008] En la red interna (gateway→MCP) y en la del vault (MCP→tokenización); nunca en el borde.
+    assert set(mcp["networks"]) == {"manubank-interna", "manubank-vault"}
+    assert "manubank-borde" not in mcp["networks"]
+
+
+def test_vault_y_redis_aislados_del_borde():
+    # [008] Principio X / SC-006: el vault y Redis solo viven en la red privada manubank-vault,
+    # sin puerto de host y sin tocar el borde ni la interna del gateway.
+    compose = _cargar()
+    for servicio in ("tokenizacion", "redis"):
+        svc = compose["services"][servicio]
+        assert "ports" not in svc or not svc["ports"], f"{servicio} no debe exponer puerto de host"
+        assert svc["networks"] == ["manubank-vault"], f"{servicio} solo en manubank-vault"
+
+
+def test_gateway_no_toca_la_red_del_vault():
+    # El Gateway no alcanza el vault (no comparte su red) — refuerza Principio X.
+    compose = _cargar()
+    assert "manubank-vault" not in compose["services"]["agentgateway"]["networks"]
+    assert "manubank-vault" not in compose["services"]["agent"]["networks"]
 
 
 def test_agente_solo_en_red_de_borde_y_apunta_al_gateway():

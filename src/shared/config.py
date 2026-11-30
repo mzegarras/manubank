@@ -22,6 +22,14 @@ class Config:
     jwt_algoritmo: str
     # Modo de datos de prueba: usa un core en memoria en vez de HTTP real.
     core_fake: bool
+    # Servicio de tokenización ([008], servicio interno; NUNCA en el Gateway, Principio X).
+    tokenizacion_url: str
+    tokenizacion_fake: bool
+    tokenizacion_app_token: str | None
+    redis_url: str
+    token_ttl_segundos: int
+    conversacion_ttl_segundos: int
+    conversacion_ttl_abs_segundos: int
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -41,4 +49,15 @@ def cargar_config() -> Config:
         jwt_secret=os.getenv("MANUBANK_JWT_SECRET"),
         jwt_algoritmo=os.getenv("MANUBANK_JWT_ALG", "HS256"),
         core_fake=os.getenv("MANUBANK_CORE_FAKE", "true").lower() in ("1", "true", "yes"),
+        # [008] El MCP tokeniza el número contra el vault interno (no vía Gateway).
+        tokenizacion_url=os.getenv("MANUBANK_TOKENIZACION_URL", "http://localhost:9002"),
+        tokenizacion_fake=os.getenv("MANUBANK_TOKENIZACION_FAKE", "true").lower()
+        in ("1", "true", "yes"),
+        tokenizacion_app_token=os.getenv("MANUBANK_TOKENIZACION_APP_TOKEN"),
+        redis_url=os.getenv("MANUBANK_REDIS_URL", "redis://localhost:6379/0"),
+        token_ttl_segundos=int(os.getenv("MANUBANK_TOKEN_TTL_SEGUNDOS", "900")),
+        conversacion_ttl_segundos=int(os.getenv("MANUBANK_CONVERSACION_TTL_SEGUNDOS", "3600")),
+        conversacion_ttl_abs_segundos=int(
+            os.getenv("MANUBANK_CONVERSACION_TTL_ABS_SEGUNDOS", "28800")
+        ),
     )

@@ -13,6 +13,7 @@ import logging
 
 from src.mcp_tarjetas.clients.core_tarjetas import CoreNoDisponible, CoreTarjetasFake
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
+from src.tokenizacion.cliente_fake import TokenizacionFake
 from tests.conftest import TS, emitir_jwt
 
 
@@ -21,6 +22,7 @@ def _consultar(core, sub, **kw):
         jwt_usuario=emitir_jwt(sub),
         tipo=None,
         core=core,
+        tokenizador=TokenizacionFake(),
         jwt_secret=None,
         jwt_algoritmo="HS256",
         timestamp=TS,
@@ -32,10 +34,11 @@ def test_inv_mt2_pertenencia_por_jwt(core_demo_tarjetas: CoreTarjetasFake):
     # El sub del JWT determina las tarjetas; no hay parámetro de identidad.
     r1 = _consultar(core_demo_tarjetas, "cli-001")
     assert r1.resultado == "ok"
-    assert {t.numero_tarjeta for t in r1.tarjetas} == {
-        "4111-1111-1111-1234",
-        "5500-0000-0000-9876",
-    }
+    # [008] INV-M3: la vista NO lleva el PAN en claro; lleva id_ref opaco + mostrar (últimos 4).
+    assert len(r1.tarjetas) == 2
+    assert all(not hasattr(t, "numero_tarjeta") for t in r1.tarjetas)
+    assert all(t.id_ref.startswith("card_") for t in r1.tarjetas)
+    assert {t.mostrar for t in r1.tarjetas} == {"**** 1234", "**** 9876"}
 
     r2 = _consultar(core_demo_tarjetas, "cli-002")
     assert r2.resultado == "sin_tarjetas"
@@ -75,7 +78,8 @@ def test_inv_mt5_auditoria_en_error_sin_pii(core_demo_tarjetas: CoreTarjetasFake
 
 
 def test_inv_mt7_solo_lectura_no_muta_core(core_demo_tarjetas: CoreTarjetasFake):
-    antes = {t.numero_tarjeta for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
+    # [008] Se compara por el enmascarado (estable); el id_ref es opaco y puede variar entre vaults.
+    antes = {t.mostrar for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
     # Una segunda consulta devuelve exactamente lo mismo (no hay escritura).
-    despues = {t.numero_tarjeta for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
+    despues = {t.mostrar for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
     assert antes == despues

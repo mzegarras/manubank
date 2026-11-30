@@ -9,9 +9,12 @@
 # Redes:
 #   - manubank-borde:   agent + agentgateway   (el agente solo alcanza el gateway)
 #   - manubank-interna: agentgateway + mcp-cuentas + mcp-tarjetas (el agente NO está aquí; sin puerto de host)
+#   - manubank-vault:   mcp-cuentas + mcp-tarjetas + tokenizacion + redis ([008]; NI el agente NI el
+#                       gateway están aquí → el vault solo es alcanzable por los MCP, Principio X)
 #
-# ⚠️ SEC-001 (WARNING.MD): MANUBANK_CORE_FAKE=true (datos de prueba, en claro). Solo pruebas.
+# ⚠️ SEC-001/003 CERRADAS ([008]): los MCP tokenizan el número contra el vault; el agente ya no ve PII.
 # ⚠️ SEC-002 (WARNING.MD): tramo gateway→MCP sin token de aplicación (defensa por red interna).
+# ⚠️ SEC-005 (WARNING.MD): tramo MCP→tokenización sin token de aplicación verificado (red privada).
 
 services:
   # MCP de Cuentas: publica consultar_cuentas por streamable-http. Solo alcanzable por el
@@ -25,11 +28,18 @@ services:
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
+      # [008] En Docker se ejercita el vault REAL (no el fake): el MCP tokeniza contra el servicio.
+      MANUBANK_TOKENIZACION_FAKE: "false"
+      MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
+      MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
       # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
-    # ni desde el contenedor del agente, solo desde el gateway por la red interna.
+    # ni desde el contenedor del agente, solo desde el gateway (interna) y el vault (vault).
+    depends_on:
+      - tokenizacion
     networks:
       - manubank-interna
+      - manubank-vault
 
   # MCP de Tarjetas (003): publica consultar_tarjetas por streamable-http. Segundo target del
   # gateway. Mismo aislamiento que cuentas: solo alcanzable por el gateway, sin puerto de host.
@@ -43,10 +53,40 @@ services:
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
+      # [008] Tokeniza el PAN contra el vault real en Docker.
+      MANUBANK_TOKENIZACION_FAKE: "false"
+      MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
+      MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
       # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
     # Sin `ports:` a propósito (FR-006): sin puerto de host; depuración vía `docker exec`.
+    depends_on:
+      - tokenizacion
     networks:
       - manubank-interna
+      - manubank-vault
+
+  # Servicio de tokenización [008] — vault interno. Emite id_ref + mostrar y resuelve para los MCP.
+  # Solo en la red privada manubank-vault: NO está en el borde, NO tiene puerto de host y NO es
+  # target del Gateway (Principio X). ⚠️ SEC-005: no verifica el token de aplicación (red privada).
+  tokenizacion:
+    build:
+      context: .
+      dockerfile: src/tokenizacion/docker/Dockerfile
+    environment:
+      MANUBANK_TOKENIZACION_HOST: 0.0.0.0
+      MANUBANK_TOKENIZACION_PORT: "9002"
+      MANUBANK_REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - redis
+    networks:
+      - manubank-vault
+
+  # Redis — almacén del vault (relación id_ref→valor con TTL nativo). Solo en manubank-vault, sin
+  # puerto de host: inalcanzable desde el agente y el gateway.
+  redis:
+    image: redis:7-alpine
+    networks:
+      - manubank-vault
 
   # agentgateway — frontera de confianza (Principio IV). Recibe MCP del agente en :3000, exige
   # credencial de aplicación (apiKey mode strict) y proxya a mcp-cuentas por la red interna.
@@ -104,4 +144,8 @@ networks:
   manubank-borde:
     driver: bridge
   manubank-interna:
+    driver: bridge
+  # [008] Red privada del vault: solo mcp-cuentas, mcp-tarjetas, tokenizacion y redis. NI el agente
+  # NI el gateway la alcanzan → el vault y Redis quedan aislados del borde (Principio X).
+  manubank-vault:
     driver: bridge

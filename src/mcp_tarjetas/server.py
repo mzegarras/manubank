@@ -21,16 +21,33 @@ from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimiento
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
 from src.shared.config import cargar_config
+from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
 _core = CoreTarjetasFake() if _config.core_fake else CoreTarjetasHttp(_config.core_tarjetas_url)
+
+
+def _construir_tokenizador():
+    # [008] Vault en memoria en prueba; servicio HTTP interno en real.
+    if _config.tokenizacion_fake:
+        from src.tokenizacion.cliente_fake import TokenizacionFake
+
+        return TokenizacionFake(
+            token_ttl=_config.token_ttl_segundos,
+            conv_ttl=_config.conversacion_ttl_segundos,
+            conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
+        )
+    return TokenizacionHttp(_config.tokenizacion_url, app_token=_config.tokenizacion_app_token)
+
+
+_tokenizador = _construir_tokenizador()
 
 mcp = MCPServer("mcp-tarjetas")
 
 
 @mcp.tool()
 def consultar_tarjetas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
-    """Devuelve las tarjetas del cliente autenticado (resumen, en claro por SEC-003).
+    """Devuelve las tarjetas del cliente autenticado (resumen con id_ref + PAN enmascarado, [008]).
 
     Incluye, por tarjeta, el estado de los flags de compras por internet y en el extranjero
     (tri-estado: true/false/null).
@@ -43,6 +60,7 @@ def consultar_tarjetas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
         jwt_usuario=jwt_usuario,
         tipo=tipo_enum,
         core=_core,
+        tokenizador=_tokenizador,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
         timestamp=datetime.now(UTC).isoformat(),

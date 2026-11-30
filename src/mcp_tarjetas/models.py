@@ -2,9 +2,9 @@
 
 Campos y restricciones según specs/003-mcp-tarjetas/data-model.md.
 
-⚠️ SEC-003 (ver WARNING.MD): en esta iteración `ResumenTarjeta` expone `numero_tarjeta`
-(PAN) EN CLARO (sin tokenizar ni enmascarar). La invariante de no exposición de PII queda
-suspendida hasta integrar el servicio de tokenización.
+✅ SEC-003 CERRADA ([008]): `ResumenTarjeta` ya NO expone el PAN en claro; lleva una referencia
+opaca (`id_ref`) y un número enmascarado (`mostrar`) producidos por el servicio de tokenización
+(Principio III / FR-025). Los flags siguen sin ser sensibles.
 
 Los flags `compras_internet` / `compras_extranjero` son tri-estado `bool | None`:
 True = habilitado, False = deshabilitado, None = no informado por el origen ("no disponible").
@@ -47,11 +47,12 @@ class Tarjeta(BaseModel):
 class ResumenTarjeta(BaseModel):
     """Vista expuesta al agente/LLM.
 
-    data-model.md → ResumenTarjeta. SEC-003: `numero_tarjeta` viaja EN CLARO; no hay
-    `referencia` (token) ni `numero_enmascarado` en esta iteración. Los flags NO son sensibles.
+    data-model.md → ResumenTarjeta §2.2 ([008]): en vez del PAN en claro lleva `id_ref` (referencia
+    opaca) y `mostrar` (PAN enmascarado). Los flags NO son sensibles y se mantienen tri-estado.
     """
 
-    numero_tarjeta: str  # SEC-003: EN CLARO
+    id_ref: str  # referencia opaca del PAN (del vault)
+    mostrar: str  # PAN enmascarado, p. ej. "**** 1234"
     tipo: TipoTarjeta
     marca: str
     moneda: str
@@ -60,11 +61,12 @@ class ResumenTarjeta(BaseModel):
     compras_extranjero: bool | None
 
     @classmethod
-    def desde_tarjeta(cls, tarjeta: Tarjeta) -> ResumenTarjeta:
-        # SEC-003: copia directa, sin enmascarar. Al remediar, aquí se tokeniza/enmascara el PAN.
+    def desde_tarjeta(cls, tarjeta: Tarjeta, *, id_ref: str, mostrar: str) -> ResumenTarjeta:
+        # [008] El PAN ya fue tokenizado en el handler; aquí solo se arma la vista expuesta.
         # Los flags se copian tal cual, respetando el tri-estado (nunca se asume un default).
         return cls(
-            numero_tarjeta=tarjeta.numero_tarjeta,
+            id_ref=id_ref,
+            mostrar=mostrar,
             tipo=tarjeta.tipo,
             marca=tarjeta.marca,
             moneda=tarjeta.moneda,

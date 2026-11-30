@@ -23,7 +23,11 @@ def test_inv2_solo_cuentas_del_contexto(core_demo):
     salida = tool.invoke({})
     assert salida["estado"] == "ok"
     assert salida["mensaje"]
-    assert all(c["numero_cuenta"].startswith("0011-2233-4455") for c in salida["datos"]["cuentas"])
+    # [008] INV-A1: sin número en claro; cada cuenta expone id_ref opaco + mostrar enmascarado.
+    for c in salida["datos"]["cuentas"]:
+        assert "numero_cuenta" not in c
+        assert c["id_ref"].startswith("acct_")
+        assert c["mostrar"].startswith("*** ")
 
 
 def test_inv3_sin_contexto_no_autenticado(core_demo):

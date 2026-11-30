@@ -1,0 +1,136 @@
+"""Servicio HTTP interno de tokenización (`[008]`, FastAPI + uvicorn).
+
+Endpoints genéricos (contracts/tokenizacion.servicio.md):
+  POST   /v1/tokens            → emite id_ref + mostrar
+  POST   /v1/tokens/resolve    → resuelve id_ref a valor (uso interno)
+  DELETE /v1/conversations/{id}→ revoca toda la conversación (idempotente)
+
+Servicio INTERNO: solo alcanzable por red privada desde los MCP registrados; NUNCA se publica en el
+MCP Gateway (Principio X). La identidad viaja en `X-User-Token` (JWT), nunca en el body (FR-016); el
+scope viaja en el token de aplicación (`Authorization: Bearer`).
+
+⚠️ SEC-005 (ver WARNING.MD): en entorno de prueba el token de aplicación NO se verifica
+criptográficamente (no hay authorization server); la autorización por scope solo se aplica si el
+token trae claim `scope`. El aislamiento recae en la red privada `manubank-vault` (análogo a SEC-002).
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import UTC, datetime
+
+import jwt as _jwt
+from fastapi import FastAPI, Header, HTTPException, Response
+
+from src.shared.config import cargar_config
+from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.tokenizacion.almacen import AlmacenRedis
+from src.tokenizacion.models import (
+    RespuestaEmitir,
+    RespuestaResolver,
+    SolicitudEmitir,
+    SolicitudResolver,
+)
+from src.tokenizacion.referencias import tiene_scope
+from src.tokenizacion.vault import EntradaTok, SolicitudInvalida, TokenInvalido, VaultTokenizacion
+
+_config = cargar_config()
+_vault = VaultTokenizacion(
+    AlmacenRedis(_config.redis_url),
+    token_ttl=_config.token_ttl_segundos,
+    conv_ttl=_config.conversacion_ttl_segundos,
+    conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
+)
+
+app = FastAPI(title="Servicio de tokenización ManuBank", version="0.5.0")
+
+
+def _contexto(x_user_token: str | None):
+    try:
+        return validar_jwt(x_user_token, secret=_config.jwt_secret, algoritmo=_config.jwt_algoritmo)
+    except ContextoInvalido as exc:
+        raise HTTPException(status_code=401, detail="NO_AUTENTICADO") from exc
+
+
+def _scopes(authorization: str | None) -> set[str] | None:
+    """Scopes del token de aplicación. En modo relajado (SEC-005) puede no traerlos ⇒ None."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1]
+    try:
+        claims = _jwt.decode(token, options={"verify_signature": False})
+    except _jwt.PyJWTError:
+        return None
+    bruto = claims.get("scope") or claims.get("scopes")
+    if isinstance(bruto, str):
+        return set(bruto.split())
+    if isinstance(bruto, (list, tuple)):
+        return set(bruto)
+    return None
+
+
+def _exigir_scope(scopes: set[str] | None, tipo: str, accion: str) -> None:
+    # Relajado (SEC-005): si el token no declara scopes, se confía en el aislamiento de red.
+    if scopes is None:
+        return
+    if not tiene_scope(scopes, tipo, accion):
+        raise HTTPException(status_code=403, detail="SCOPE_INSUFICIENTE")
+
+
+@app.post("/v1/tokens", response_model=RespuestaEmitir)
+def emitir_tokens(
+    solicitud: SolicitudEmitir,
+    x_user_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> RespuestaEmitir:
+    contexto = _contexto(x_user_token)
+    scopes = _scopes(authorization)
+    for item in solicitud.items:
+        _exigir_scope(scopes, item.tipo, "emitir")
+    items = [EntradaTok(ref=i.ref, tipo=i.tipo, valor=i.valor) for i in solicitud.items]
+    try:
+        resultado = _vault.emitir(contexto=contexto, items=items, ahora=datetime.now(UTC))
+    except SolicitudInvalida as exc:
+        raise HTTPException(status_code=400, detail="SOLICITUD_INVALIDA") from exc
+    return RespuestaEmitir(
+        conversacion_expira_en=resultado.conversacion_expira_en,
+        items=[{"ref": s.ref, "id_ref": s.id_ref, "mostrar": s.mostrar} for s in resultado.items],
+    )
+
+
+@app.post("/v1/tokens/resolve", response_model=RespuestaResolver)
+def resolver_tokens(
+    solicitud: SolicitudResolver,
+    x_user_token: str | None = Header(default=None),
+    authorization: str | None = Header(default=None),
+) -> RespuestaResolver:
+    contexto = _contexto(x_user_token)
+    _exigir_scope(_scopes(authorization), solicitud.tipo, "resolver")
+    try:
+        resultado = _vault.resolver(
+            contexto=contexto, id_refs=solicitud.tokens, ahora=datetime.now(UTC)
+        )
+    except TokenInvalido as exc:
+        # Respuesta única e indistinguible (FR-009). La causa real solo va a auditoría.
+        raise HTTPException(status_code=404, detail="TOKEN_NO_VALIDO") from exc
+    return RespuestaResolver(
+        conversacion_expira_en=resultado.conversacion_expira_en,
+        items=[{"token": t, "valor": v} for t, v in zip(solicitud.tokens, resultado.valores)],
+    )
+
+
+@app.delete("/v1/conversations/{conversacion_id}", status_code=204)
+def cerrar_conversacion(conversacion_id: str) -> Response:
+    # Idempotente: 204 aunque no exista o ya esté cerrada; no revela existencia (INV-T9).
+    _vault.cerrar_conversacion(conversacion_id=conversacion_id, ahora=datetime.now(UTC))
+    return Response(status_code=204)
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        app,
+        host=os.getenv("MANUBANK_TOKENIZACION_HOST", "0.0.0.0"),
+        port=int(os.getenv("MANUBANK_TOKENIZACION_PORT", "9002")),
+    )

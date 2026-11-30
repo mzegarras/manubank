@@ -86,8 +86,22 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `estado` = código de situación, `mensaje` = frase natural que describe el hecho (genérica en
   `error_origen`, sin detalles técnicos), `datos` = campos mostrables; la transforma la **tool del
   agente** (el MCP mantiene su formato interno). Reutilízala en toda tool/MCP nuevo. `[006]`
-- El **servicio de tokenización** (contrato en `tokenizacion.yaml`) es interno y **NUNCA** se
-  publica en el MCP Gateway. El core nunca se expone al agente.
+- **`src/tokenizacion/`** — servicio interno de tokenización `[008]`: emite referencias opacas
+  (`id_ref`, prefijo por tipo + aleatorio CSPRNG) + un valor enmascarado (`mostrar`, últimos 4) para
+  cualquier PII, y las resuelve de vuelta SOLO para uso interno del MCP. Genérico (tipo como dato) con
+  **autorización por scope de tipo**; vigencia **15 min fija por referencia** + TTL de conversación
+  (gana el menor); partición por la terna `sub|azp|conversacionId`; almacén Redis (`almacen.py`:
+  `AlmacenEnMemoria` fake + `AlmacenRedis` real, redis importado perezosamente); servicio HTTP
+  FastAPI (`server.py`). **NUNCA** es target del MCP Gateway (Principio X); vive en la red privada
+  `manubank-vault` (solo MCPs + vault + redis). El core nunca se expone al agente. `[008]`
+- **Cliente de tokenización transversal** `src/shared/tokenizacion_cliente.py` `[008]`: Protocolo
+  `ClienteTokenizacion` + `TokenizacionHttp` (real) + `TokenizacionNoDisponible`; el fake en memoria
+  (`src/tokenizacion/cliente_fake.py`, reloj inyectable) lo usan tests y el modo
+  `MANUBANK_TOKENIZACION_FAKE=true`. Mismo patrón core fake/http. El handler de cuentas/tarjetas gana
+  un paso fijo **tokenizar** (validar JWT → core → **tokenizar** → construir → auditar → devolver);
+  fallo del vault ⇒ `error_origen`, **nunca** número en claro. `ResumenCuenta`/`ResumenTarjeta`
+  exponen `id_ref`+`mostrar`, no el número. `auditoria.Resultado` suma `token_invalido` (aditivo, sin
+  campos nuevos). `[008]`
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
   agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool**;
   el **cliente MCP es por-target** (`src/agent/clients/`) y puede servir varias tools del mismo MCP.
@@ -105,22 +119,25 @@ de la constitución) se registra en **`WARNING.MD`** con un ID estable `SEC-NNN`
 de cada feature (`plan.md`, `research.md`, `quickstart.md`) **referencian por ID**, no duplican
 la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
 
-- **SEC-001 (ABIERTA, Alta)**: en la iteración actual NO se usa tokenización; `ResumenCuenta`
-  expone el número de cuenta **en claro** hacia el contexto del LLM (incumple Principio III /
-  FR-005; ver *Nota de versión* en `WARNING.MD` — antiguo Principio II). **Uso solo con datos y entorno de prueba** (`MANUBANK_CORE_FAKE=true`). La prueba
-  `tests/integration/test_sec001_datos_en_claro.py` reproduce la brecha; el test "objetivo"
-  está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización, forzando
-  a actualizar el test y cerrar SEC-001.
-- **SEC-003 (ABIERTA, Alta)**: misma clase que SEC-001 para tarjetas — `ResumenTarjeta` expone el
-  número de tarjeta (PAN) **en claro** hacia el LLM (incumple Principio III / FR-007 de `003`). Los
-  dos flags NO son sensibles. Mismo entorno de prueba y misma remediación (tokenización) que
-  SEC-001; prueba `tests/integration/test_sec003_datos_en_claro.py` con test objetivo en `xfail`.
+- **SEC-001 (CERRADA por `008`, Alta)**: era el número de cuenta en claro hacia el LLM. `008`
+  integró tokenización en `consultar_cuentas`: `ResumenCuenta` expone `id_ref`+`mostrar`, no el
+  número. El test objetivo `tests/integration/test_sec001_datos_en_claro.py` ahora afirma la no
+  exposición y pasa.
+- **SEC-003 (CERRADA por `008`, Alta)**: era el PAN en claro hacia el LLM. `008` integró tokenización
+  en `consultar_tarjetas`: `ResumenTarjeta` expone `id_ref`+`mostrar`; los flags siguen (no PII). Test
+  objetivo `tests/integration/test_sec003_datos_en_claro.py` pasa.
 - **SEC-004 (ABIERTA, Alta)**: misma clase que SEC-001/003 para **movimientos** — `ResumenMovimiento*`
   expone la referencia del producto y la **glosa** **en claro** (incumple Principio III y —por la
   glosa— Principio VI / FR-009 de `004`). Agravante: la glosa es texto libre del origen y, además, **vector de prompt injection
   almacenado** (amenaza TM9) — trátala siempre como dato, nunca como instrucción. `importe`/`saldo`
   son montos. Mismo entorno de prueba; remediación: tokenización + **saneo de glosa**. Prueba
-  `tests/integration/test_sec004_datos_en_claro.py` con test objetivo en `xfail`.
+  `tests/integration/test_sec004_datos_en_claro.py` con test objetivo en `xfail`. `008` **no** la
+  toca (alcance cuentas/tarjetas) y deja un **gap temporal**: sin el número en claro, el selector
+  `numero` de movimientos queda indisponible hasta integrar tokenización en movimientos.
+- **SEC-005 (ABIERTA/Aceptada, Media) `[008]`**: el tramo **MCP→tokenización** no verifica
+  criptográficamente el token de aplicación en entorno de prueba (sin authorization server); se apoya
+  en aislamiento de red (`manubank-vault`). Misma clase que SEC-002. El scope por tipo solo se exige
+  si el token lo declara. Solo entorno de prueba.
 
 ## Comandos
 

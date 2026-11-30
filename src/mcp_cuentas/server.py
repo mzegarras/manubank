@@ -20,16 +20,33 @@ from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
 from src.mcp_cuentas.handlers.consultar_movimientos import consultar_movimientos_cuenta
 from src.mcp_cuentas.models import TipoCuenta
 from src.shared.config import cargar_config
+from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
 _core = CoreCuentasFake() if _config.core_fake else CoreCuentasHttp(_config.core_cuentas_url)
+
+
+def _construir_tokenizador():
+    # [008] En entorno de prueba usa el vault en memoria; en real, el servicio HTTP interno.
+    if _config.tokenizacion_fake:
+        from src.tokenizacion.cliente_fake import TokenizacionFake
+
+        return TokenizacionFake(
+            token_ttl=_config.token_ttl_segundos,
+            conv_ttl=_config.conversacion_ttl_segundos,
+            conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
+        )
+    return TokenizacionHttp(_config.tokenizacion_url, app_token=_config.tokenizacion_app_token)
+
+
+_tokenizador = _construir_tokenizador()
 
 mcp = MCPServer("mcp-cuentas")
 
 
 @mcp.tool()
 def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
-    """Devuelve las cuentas del cliente autenticado (resumen, en claro por SEC-001).
+    """Devuelve las cuentas del cliente autenticado (resumen con id_ref + número enmascarado, [008]).
 
     `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
     `tipo`: filtro opcional 'ahorros' | 'corriente'.
@@ -39,6 +56,7 @@ def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
         jwt_usuario=jwt_usuario,
         tipo=tipo_enum,
         core=_core,
+        tokenizador=_tokenizador,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
         timestamp=datetime.now(UTC).isoformat(),
