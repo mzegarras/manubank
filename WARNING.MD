@@ -191,6 +191,16 @@ prueba `tests/integration/test_sec004_datos_en_claro.py` reproducen la brecha ho
 "objetivo" está `xfail(strict=True)` a propósito → marcará XPASS cuando se integre tokenización,
 forzando a actualizar el test y cerrar SEC-004.
 
+**Nota aditiva [005] — `005-movimientos-pertenencia`**: la feature 005 hace que las tools de
+movimientos acepten el **número de producto** como **entrada** del LLM (selector opcional), además
+de exponerlo en la salida. Es el **mismo dato** ya cubierto por esta brecha (número en claro en el
+contexto del LLM), por lo que **no se abre una brecha nueva**: queda registrado aquí. 005 **no
+amplía** la exposición de datos de terceros: introduce **validación de pertenencia** (la cuenta/
+tarjeta debe pertenecer al `sub` del JWT) que mitiga la relajación de la invariante INV-AMV5 de 004
+(ver `specs/005-movimientos-pertenencia/research.md` D6). La auditoría del intento denegado
+(`no_pertenece`) **no** registra el número. Misma condición de uso (solo entorno de prueba) y misma
+remediación (tokenización + enmascaramiento) que el resto de SEC-004.
+
 ---
 
 <!--

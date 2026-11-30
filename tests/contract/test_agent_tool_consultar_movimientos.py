@@ -58,10 +58,15 @@ def test_inv_amv4_error_origen_sin_detalles(core_demo_movimientos_cuenta):
     assert salida["movimientos"] == []
 
 
-def test_inv_amv5_amv7_sin_parametros_sensibles_solo_lectura():
-    """INV-AMV5/INV-AMV7: la tool solo acepta anio/mes/tipo (sin número/id/nombre; solo lectura)."""
+def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura():
+    """[005] INV-AP1/AP4 (supersede INV-AMV5): la tool acepta `numero` como selector opcional.
+
+    Sigue sin exponer id de cliente ni nombre, y no expone parámetros de mutación (INV-AMV7, solo
+    lectura): el conjunto de campos es exactamente {anio, mes, tipo, numero}.
+    """
     campos = set(EntradaConsultarMovimientosCuenta.model_fields)
-    assert campos == {"anio", "mes", "tipo"}
+    assert campos == {"anio", "mes", "tipo", "numero"}
+    assert EntradaConsultarMovimientosCuenta.model_fields["numero"].default is None
 
 
 def test_inv_amv6_por_defecto_mes_actual(core_demo_movimientos_cuenta):
@@ -93,9 +98,11 @@ def test_inv_amv3_tarjeta_sin_contexto_no_autenticado(core_demo_movimientos_tarj
     assert tool.invoke({})["resultado"] == "no_autenticado"
 
 
-def test_inv_amv5_amv7_tarjeta_sin_parametros_sensibles():
+def test_inv_ap1_ap4_amv7_tarjeta_selector_numero():
+    """[005] INV-AP1/AP4 (supersede INV-AMV5) para la tool de tarjeta."""
     campos = set(EntradaConsultarMovimientosTarjeta.model_fields)
-    assert campos == {"anio", "mes", "tipo"}
+    assert campos == {"anio", "mes", "tipo", "numero"}
+    assert EntradaConsultarMovimientosTarjeta.model_fields["numero"].default is None
 
 
 def test_inv_amv6_tarjeta_por_defecto_mes_actual(core_demo_movimientos_tarjeta):

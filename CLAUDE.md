@@ -53,12 +53,20 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   **reloj inyectado** (`ahora: datetime`, testeable); el LLM traduce el lenguaje natural a
   `anio`/`mes`, la tool NO parsea fechas; periodo futuro/inválido ⇒ `periodo_invalido` sin tocar el
   core. `[004]`
+- **Pertenencia por selector en movimientos** — las tools de movimientos aceptan un `numero` de
+  producto **opcional**: es un **selector**, nunca identidad ni prueba de propiedad. Cuando se indica,
+  el handler valida la pertenencia **aguas arriba** (`cuentas_del_usuario`/`tarjetas_del_usuario` con
+  el JWT) **antes** de consultar movimientos; si el número no está entre los del `sub` (ajeno **o**
+  inexistente) ⇒ `no_pertenece`, respuesta **indistinguible** entre ambos casos (anti-enumeración) y
+  distinta de `sin_movimientos`. Esto **supersede** la antigua regla de 004 de "la tool no recibe
+  número" (INV-AMV5). La auditoría del intento denegado nunca registra el número. `[005]`
 - **`src/shared/`** — transversal y reutilizado por futuros módulos: `seguridad/contexto.py`
   (valida JWT, extrae la terna `sub`/`azp`/`conversacionId`), `auditoria.py` (log estructurado
-  **sin PII**: hash del `sub`, nunca el `sub` ni datos en claro), `config.py`. `auditoria.py` es
-  **neutra de capacidad**: campo `num_items`, campo opcional `periodo` (YYYY-MM, no sensible) y
-  `Resultado ∈ ok|sin_cuentas|sin_tarjetas|sin_movimientos|no_autenticado|error_origen|periodo_invalido`;
-  reutilízala y amplíala de forma aditiva, no la dupliques por módulo. `[003]` `[004]`
+  **sin PII**: hash del `sub`, nunca el `sub` ni datos en claro), `identificadores.py`
+  (`normalizar_numero`: compara números de producto tolerando espacios/guiones, **sin** coincidencias
+  parciales), `config.py`. `auditoria.py` es **neutra de capacidad**: campo `num_items`, campo opcional
+  `periodo` (YYYY-MM, no sensible) y `Resultado ∈ ok|sin_cuentas|sin_tarjetas|sin_movimientos|no_pertenece|no_autenticado|error_origen|periodo_invalido`;
+  reutilízala y amplíala de forma aditiva, no la dupliques por módulo. `[003]` `[004]` `[005]`
 - El **servicio de tokenización** (contrato en `tokenizacion.yaml`) es interno y **NUNCA** se
   publica en el MCP Gateway. El core nunca se expone al agente.
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el

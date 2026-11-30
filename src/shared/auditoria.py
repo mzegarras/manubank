@@ -9,6 +9,11 @@ Neutra de capacidad [003]: el campo de conteo es `num_items` (no específico de 
 [004] Ampliación aditiva para movimientos: `Resultado` suma `sin_movimientos` y `periodo_invalido`,
 y se añade el campo OPCIONAL `periodo` (YYYY-MM, no sensible) — los sitios de llamada de 001/003 no
 cambian (el periodo es `None` por defecto). FR-014: registrar "qué producto (operacion) y periodo".
+
+[005] Ampliación aditiva para pertenencia: `Resultado` suma `no_pertenece` (intento sobre un
+producto que no está entre los del `sub`: ajeno o inexistente). El registro de ese intento NUNCA
+incluye el número del producto ni datos del recurso (FR-009): solo operacion, resultado,
+num_items=0 y periodo. Los sitios de llamada de 001/003/004 no cambian.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ Resultado = Literal[
     "sin_cuentas",
     "sin_tarjetas",
     "sin_movimientos",
+    "no_pertenece",  # [005] el producto indicado no está entre los del sub (ajeno o inexistente)
     "no_autenticado",
     "error_origen",
     "periodo_invalido",

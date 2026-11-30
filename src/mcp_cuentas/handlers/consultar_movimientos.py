@@ -1,14 +1,19 @@
 """Handler de la operación `consultar_movimientos_cuenta` del MCP de Cuentas (T011, [004]).
 
-Orden de procesamiento según contracts/mcp.movimientos.md:
+Orden de procesamiento según contracts/mcp.movimientos.md y contracts/mcp.movimientos-pertenencia.md:
   1. validar JWT (contexto de seguridad)
   2. resolver el periodo (por defecto el mes de `ahora`) y validarlo (1..12, no futuro)
-  3. consultar el core CON el JWT del usuario (solo movimientos de las cuentas del sub)
-  4. construir ResumenMovimientoCuenta[] EN CLARO (SEC-004)
-  5. auditar (sin PII; operacion, num_items, periodo=YYYY-MM)
-  6. devolver resultado
+  3. [005] si se indicó `numero`: validar PERTENENCIA aguas arriba (cuentas del sub con el JWT);
+     si no está entre sus cuentas (ajeno o inexistente) ⇒ no_pertenece sin consultar movimientos
+  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `numero`, acotado)
+  5. construir ResumenMovimientoCuenta[] EN CLARO (SEC-004)
+  6. auditar (sin PII; operacion, num_items, periodo=YYYY-MM)
+  7. devolver resultado
 
-Resultado ∈ {ok, sin_movimientos, no_autenticado, error_origen, periodo_invalido}.
+Resultado ∈ {ok, sin_movimientos, no_pertenece, no_autenticado, error_origen, periodo_invalido}.
+
+[005] `numero` es un SELECTOR, nunca identidad ni prueba de propiedad: la pertenencia se decide por
+membresía en las cuentas del `sub` (Principio III / INV-MP1), no por el número recibido.
 
 ⚠️ SEC-004 (ver WARNING.MD): la referencia de la cuenta y la glosa viajan EN CLARO. La glosa es,
 además, texto no confiable del origen (vector de inyección TM9): es dato, nunca instrucción.
@@ -22,6 +27,7 @@ from datetime import datetime
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasClient, CoreNoDisponible
 from src.mcp_cuentas.models import ResumenMovimientoCuenta, TipoCuenta
 from src.shared import auditoria
+from src.shared.identificadores import normalizar_numero
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
 
 
@@ -70,6 +76,7 @@ def consultar_movimientos_cuenta(
     jwt_secret: str | None,
     jwt_algoritmo: str,
     ahora: datetime,
+    numero: str | None = None,
 ) -> RespuestaConsulta:
     timestamp = ahora.isoformat()
 
@@ -98,13 +105,45 @@ def consultar_movimientos_cuenta(
         )
         return RespuestaConsulta(resultado="periodo_invalido")
 
-    # 3. Consultar el core con el JWT del usuario (pertenencia aguas arriba, INV-MMV2).
+    # 3. [005] Si se indicó un numero, validar PERTENENCIA aguas arriba con el JWT (INV-MP1):
+    #    el numero es un selector; la pertenencia se decide por membresia en las cuentas del sub,
+    #    nunca por el numero recibido. Ajeno o inexistente ⇒ no_pertenece (indistinguible, INV-MP2).
+    if numero:
+        try:
+            cuentas = core.cuentas_del_usuario(jwt_usuario=jwt_usuario)  # type: ignore[arg-type]
+        except CoreNoDisponible:
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_cuenta",
+                resultado="error_origen",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="error_origen", periodo=periodo)
+
+        propios = {normalizar_numero(c.numero_cuenta) for c in cuentas}
+        if normalizar_numero(numero) not in propios:
+            # No se filtra el numero en el log (INV-MP5): solo resultado/num_items/periodo.
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_cuenta",
+                resultado="no_pertenece",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+
+    # 4. Consultar el core con el JWT del usuario (pertenencia aguas arriba, INV-MMV2); si hay
+    #    `numero`, acotado a esa cuenta ya validada como propia.
     try:
         movimientos = core.movimientos_de_cuenta(
             jwt_usuario=jwt_usuario,  # type: ignore[arg-type]
             anio=periodo.anio,
             mes=periodo.mes,
             tipo=tipo,
+            numero=numero,
         )
     except CoreNoDisponible:
         auditoria.registrar(
@@ -117,11 +156,11 @@ def consultar_movimientos_cuenta(
         )
         return RespuestaConsulta(resultado="error_origen", periodo=periodo)
 
-    # 4. Construir la vista expuesta (SEC-004: datos en claro; glosa sin sanear).
+    # 5. Construir la vista expuesta (SEC-004: datos en claro; glosa sin sanear).
     resumenes = [ResumenMovimientoCuenta.desde_movimiento(m) for m in movimientos]
     resultado: auditoria.Resultado = "ok" if resumenes else "sin_movimientos"
 
-    # 5. Auditar en todos los caminos, sin PII (INV-MMV5): operacion, num_items y periodo.
+    # 6. Auditar en todos los caminos, sin PII (INV-MMV5): operacion, num_items y periodo.
     auditoria.registrar(
         contexto=contexto,
         operacion="consultar_movimientos_cuenta",
@@ -131,5 +170,5 @@ def consultar_movimientos_cuenta(
         periodo=periodo.etiqueta(),
     )
 
-    # 6. Devolver.
+    # 7. Devolver.
     return RespuestaConsulta(resultado=resultado, periodo=periodo, movimientos=resumenes)

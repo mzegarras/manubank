@@ -1,11 +1,15 @@
 """Tool del agente: `consultar_movimientos_cuenta` (T014, [004]).
 
 Cliente del MCP de Cuentas vía MCP Gateway; NO toca el core ni la tokenización. La identidad
-(JWT) viaja en el contexto de seguridad de la conversación, no como argumento del LLM. La tool
-NO define parámetros de número de cuenta / id / nombre (INV-AMV5); solo `anio`, `mes` y `tipo`.
+(JWT) viaja en el contexto de seguridad de la conversación, no como argumento del LLM.
 
-Salida y estados según contracts/agent-tools.movimientos.md.
-⚠️ SEC-004: la salida incluye `numero_cuenta` y `glosa` en claro.
+[005] La tool acepta un selector opcional `numero` (número de cuenta) para acotar a una cuenta
+concreta; el MCP valida la pertenencia (INV-AP1/AP2). `numero` es un SELECTOR, no identidad ni
+prueba de propiedad. Esto SUPERSEDE INV-AMV5 de 004 (que prohibía el parámetro de número).
+
+Salida y estados según contracts/agent-tools.movimientos-pertenencia.md (añade `no_pertenece`).
+⚠️ SEC-004: la salida incluye `numero_cuenta` y `glosa` en claro; además `numero` entra como
+entrada del LLM (mismo dato; nota aditiva a SEC-004).
 """
 
 from __future__ import annotations
@@ -30,13 +34,27 @@ class EntradaConsultarMovimientosCuenta(BaseModel):
         default=None,
         description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'.",
     )
+    numero: str | None = Field(
+        default=None,
+        description=(
+            "Número de la cuenta a consultar. Indícalo SOLO si el cliente nombra una cuenta "
+            "concreta (p. ej. 'los movimientos de mi cuenta 0011-2233-4455-1234'); si no nombra "
+            "ninguna, omítelo para ver todas sus cuentas. No lo inventes."
+        ),
+    )
 
 
 class McpMovimientosCuentaClient(Protocol):
     """Cliente del MCP de Cuentas (a través del Gateway) para movimientos."""
 
     def consultar_movimientos_cuenta(
-        self, *, jwt_usuario: str | None, anio: int | None, mes: int | None, tipo: str | None
+        self,
+        *,
+        jwt_usuario: str | None,
+        anio: int | None,
+        mes: int | None,
+        tipo: str | None,
+        numero: str | None = None,
     ) -> dict: ...
 
 
@@ -44,9 +62,11 @@ _DESCRIPCION = (
     "Consulta los movimientos de las cuentas del cliente autenticado en un mes. Por defecto el "
     "mes actual; acepta un mes previo indicando 'anio' y 'mes'. Devuelve, por movimiento: fecha, "
     "hora, glosa, moneda, importe (negativo = cargo, positivo = abono) y saldo resultante. Úsala "
-    "cuando el cliente pida ver sus movimientos, consumos o actividad de cuenta. No recibe números "
-    "de cuenta ni identificadores escritos por el usuario: la identidad proviene del contexto "
-    "seguro de la conversación. Es solo lectura."
+    "cuando el cliente pida ver sus movimientos, consumos o actividad de cuenta. Si el cliente "
+    "nombra una cuenta concreta, pasa su número en 'numero' para acotar a esa cuenta; si no, "
+    "omítelo y se devuelven todas sus cuentas. La identidad del cliente proviene del contexto "
+    "seguro de la conversación, no del número: el banco valida que la cuenta sea suya. Es solo "
+    "lectura."
 )
 
 
@@ -58,9 +78,14 @@ def construir_tool(
     `jwt_usuario` se captura del contexto (no del LLM) y se reenvía al MCP vía Gateway.
     """
 
-    def _run(anio: int | None = None, mes: int | None = None, tipo: str | None = None) -> dict:
+    def _run(
+        anio: int | None = None,
+        mes: int | None = None,
+        tipo: str | None = None,
+        numero: str | None = None,
+    ) -> dict:
         return cliente.consultar_movimientos_cuenta(
-            jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo
+            jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero
         )
 
     return StructuredTool.from_function(
