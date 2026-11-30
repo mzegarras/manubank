@@ -66,8 +66,8 @@ def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura():
     """
     campos = set(EntradaConsultarMovimientosCuenta.model_fields)
     # [007] se añade `desde` (selector de continuación de paginación, no identidad).
-    assert campos == {"anio", "mes", "tipo", "numero", "desde"}
-    assert EntradaConsultarMovimientosCuenta.model_fields["numero"].default is None
+    assert campos == {"anio", "mes", "tipo", "id_ref", "desde"}
+    assert EntradaConsultarMovimientosCuenta.model_fields["id_ref"].default is None
     assert EntradaConsultarMovimientosCuenta.model_fields["desde"].default == 0
 
 
@@ -104,8 +104,8 @@ def test_inv_ap1_ap4_amv7_tarjeta_selector_numero():
     """[005] INV-AP1/AP4 (supersede INV-AMV5) para la tool de tarjeta."""
     campos = set(EntradaConsultarMovimientosTarjeta.model_fields)
     # [007] se añade `desde` (selector de continuación de paginación, no identidad).
-    assert campos == {"anio", "mes", "tipo", "numero", "desde"}
-    assert EntradaConsultarMovimientosTarjeta.model_fields["numero"].default is None
+    assert campos == {"anio", "mes", "tipo", "id_ref", "desde"}
+    assert EntradaConsultarMovimientosTarjeta.model_fields["id_ref"].default is None
     assert EntradaConsultarMovimientosTarjeta.model_fields["desde"].default == 0
 
 

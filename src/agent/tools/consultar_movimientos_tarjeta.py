@@ -4,13 +4,13 @@ Espejo de `consultar_movimientos_cuenta` para tarjetas. Cliente del MCP de Tarje
 Gateway; NO toca el core ni la tokenización. La identidad (JWT) viaja en el contexto de
 seguridad, no como argumento del LLM.
 
-[005] Acepta un selector opcional `numero` (número de tarjeta) para acotar a una tarjeta concreta;
-el MCP valida la pertenencia (INV-AP1/AP2). `numero` es un SELECTOR, no identidad. Esto SUPERSEDE
-INV-AMV5 de 004.
+[009] Acepta un selector opcional `id_ref` (la referencia opaca de una tarjeta obtenida en una
+consulta previa) para acotar a una tarjeta concreta; el MCP lo **resuelve** y valida la pertenencia.
+Es un SELECTOR, no identidad. **Supersede** el `numero` en claro de `005`.
 
-Salida y estados según contracts/agent-tools.movimientos-pertenencia.md (añade `no_pertenece`).
-⚠️ SEC-004: la salida incluye `numero_tarjeta` (PAN) y `glosa` en claro; además `numero` entra como
-entrada del LLM (mismo dato; nota aditiva a SEC-004).
+Salida y estados según contracts/agent-tool.movimientos-idref.md.
+⚠️ SEC-004: la salida de movimientos sigue incluyendo `numero_tarjeta` (PAN) y `glosa` en claro
+(fuera de alcance de `009`); el selector de entrada ya NO es el PAN en claro, sino el `id_ref` opaco.
 """
 
 from __future__ import annotations
@@ -36,12 +36,13 @@ class EntradaConsultarMovimientosTarjeta(BaseModel):
         default=None,
         description="Filtro opcional por tipo de tarjeta: 'credito' o 'debito'.",
     )
-    numero: str | None = Field(
+    id_ref: str | None = Field(
         default=None,
         description=(
-            "Número de la tarjeta a consultar. Indícalo SOLO si el cliente nombra una tarjeta "
-            "concreta (p. ej. 'los consumos de mi tarjeta 4111-1111-1111-1234'); si no nombra "
-            "ninguna, omítelo para ver todas sus tarjetas. No lo inventes."
+            "Referencia de la tarjeta a consultar: el `id_ref` que devolvió una consulta previa de "
+            "tarjetas (p. ej. 'card_...'). Indícalo SOLO si el cliente se refiere a una tarjeta "
+            "concreta que ya listaste; si no, omítelo para ver todas sus tarjetas. No inventes ni "
+            "construyas referencias: usa tal cual el `id_ref` que recibiste."
         ),
     )
     desde: int = Field(
@@ -65,7 +66,7 @@ class McpMovimientosTarjetaClient(Protocol):
         anio: int | None,
         mes: int | None,
         tipo: str | None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict: ...
 
@@ -78,9 +79,10 @@ _DESCRIPCION = (
     "pago/abono) y saldo resultante, y `datos.periodo` el mes consultado. `estado` puede ser: "
     "`ok`, `sin_movimientos`, `periodo_invalido`, `no_pertenece`, `no_autenticado` o "
     "`error_origen`. Úsala para consumos/movimientos de tarjeta; para cuentas usa la herramienta "
-    "de movimientos de cuenta. Si el cliente nombra una tarjeta concreta, pasa su número en "
-    "'numero' (selector; si no, omítelo); no lo inventes. La identidad proviene del contexto "
-    "seguro, no del número: el banco valida que la tarjeta sea suya. "
+    "de movimientos de cuenta. Si el cliente se refiere a una tarjeta concreta que ya listaste, pasa "
+    "su `id_ref` en 'id_ref' (selector; si no, omítelo); no inventes referencias. La identidad "
+    "proviene del contexto seguro, no de la referencia: el banco valida que la tarjeta sea suya. Si "
+    "el estado es `no_pertenece`, la referencia pudo caducar: vuelve a consultar las tarjetas. "
     "Devuelve como máximo los 10 movimientos más recientes del periodo; `datos.total` es el total "
     "y `datos.hay_mas` indica si quedan más. Si `datos.hay_mas` es verdadero, ofrece al cliente ver "
     "el resto y, cuando lo acepte, vuelve a llamar con 'desde' igual a cuántos ya mostraste (p. ej. "
@@ -99,13 +101,13 @@ def construir_tool(
         anio: int | None = None,
         mes: int | None = None,
         tipo: str | None = None,
-        numero: str | None = None,
+        id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
         return a_resultado(
             "movimientos",
             cliente.consultar_movimientos_tarjeta(
-                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero, desde=desde
+                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, id_ref=id_ref, desde=desde
             ),
         )
 

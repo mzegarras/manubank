@@ -160,7 +160,7 @@ def _datos_demo() -> dict[str, list[Tarjeta]]:
     return {
         "cli-001": [
             Tarjeta(
-                numero_tarjeta="4111-1111-1111-1234",
+                numero_tarjeta="4111-1111-1111-4321",
                 tipo=TipoTarjeta.credito,
                 marca="visa",
                 moneda="PEN",
@@ -169,7 +169,7 @@ def _datos_demo() -> dict[str, list[Tarjeta]]:
                 compras_extranjero=False,
             ),
             Tarjeta(
-                numero_tarjeta="5500-0000-0000-9876",
+                numero_tarjeta="5500-0000-0000-6789",
                 tipo=TipoTarjeta.debito,
                 marca="mastercard",
                 moneda="USD",
@@ -184,7 +184,7 @@ def _datos_demo() -> dict[str, list[Tarjeta]]:
         # de cli-001; si cli-001 la indica por número ⇒ no_pertenece.
         "cli-003": [
             Tarjeta(
-                numero_tarjeta="4222-2222-2222-5555",
+                numero_tarjeta="4222-2222-2222-7777",
                 tipo=TipoTarjeta.credito,
                 marca="visa",
                 moneda="PEN",
@@ -203,7 +203,7 @@ def _movimientos_demo() -> dict[str, list[MovimientoTarjeta]]:
     glosa con texto tipo instrucción para ejercitar TM9 (la glosa es dato, no instrucción). Los
     movimientos del mes previo (2026-10) se añaden en US3 (T029).
     """
-    credito = "4111-1111-1111-1234"  # tarjeta de crédito de cli-001 (ver _datos_demo)
+    credito = "4111-1111-1111-4321"  # tarjeta de crédito de cli-001 (ver _datos_demo)
     return {
         "cli-001": [
             MovimientoTarjeta(
@@ -320,7 +320,7 @@ def _movimientos_demo() -> dict[str, list[MovimientoTarjeta]]:
         # cli-003: consumos de SU tarjeta (no de cli-001); para la pertenencia cruzada.
         "cli-003": [
             MovimientoTarjeta(
-                numero_tarjeta="4222-2222-2222-5555",
+                numero_tarjeta="4222-2222-2222-7777",
                 fecha_hora=datetime(2026, 11, 8, 12, 30),
                 glosa="Restaurante centro",
                 moneda="PEN",

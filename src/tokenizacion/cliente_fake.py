@@ -10,9 +10,13 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
-from src.shared.tokenizacion_cliente import TokenizacionNoDisponible, Tokenizado
+from src.shared.tokenizacion_cliente import (
+    ReferenciaNoValida,
+    TokenizacionNoDisponible,
+    Tokenizado,
+)
 from src.tokenizacion.almacen import AlmacenEnMemoria
-from src.tokenizacion.vault import EntradaTok, VaultTokenizacion
+from src.tokenizacion.vault import EntradaTok, TokenInvalido, VaultTokenizacion
 
 
 class TokenizacionFake:
@@ -49,5 +53,9 @@ class TokenizacionFake:
 
     def resolver(self, *, jwt_usuario: str | None, tipo: str, id_refs: list[str]) -> list[str]:
         contexto = self._contexto(jwt_usuario)
-        resultado = self._vault.resolver(contexto=contexto, id_refs=id_refs, ahora=self._ahora)
+        try:
+            resultado = self._vault.resolver(contexto=contexto, id_refs=id_refs, ahora=self._ahora)
+        except TokenInvalido as exc:
+            # [009] mismo contrato de excepciones que el cliente Http: referencia no resoluble.
+            raise ReferenciaNoValida("la referencia no es válida") from exc
         return resultado.valores

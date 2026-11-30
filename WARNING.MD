@@ -266,6 +266,14 @@ integre tokenización en movimientos, **seleccionar un producto por número en m
 indisponible** (gap funcional temporal aceptado); consultar movimientos sin selector sigue
 funcionando. El servicio de tokenización ya está disponible para esa integración futura.
 
+**Nota aditiva [009] — `009-movimientos-idref`**: cierra el **gap del selector** que dejó 008: las
+tools de movimientos pasan a recibir un **`id_ref` opaco** (no el número en claro), que el MCP
+**resuelve** contra el vault antes de consultar el core. Mejora el **lado de entrada** del selector
+(ya no entra un número en claro como argumento del LLM) pero **no cierra SEC-004**: la **salida** de
+movimientos (referencia del producto y **glosa**) sigue viajando en claro y la glosa sigue siendo
+vector de inyección (TM9). Un `id_ref` que no resuelve ⇒ `no_pertenece` (indistinguible, sin filtrar
+la referencia). Pendiente para cerrar SEC-004: tokenizar la salida de movimientos + saneo de glosa.
+
 ---
 
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)
@@ -301,6 +309,11 @@ complementaria a la remediación de **SEC-002**.
 (`tests/unit/test_tokenizacion_vault.py::test_inv_t11_scope_por_tipo` fija el helper); el aislamiento
 de red se verifica en el escenario B de `specs/008-tokenizacion-pii/quickstart.md` (el vault no es
 alcanzable desde el agente ni es target del Gateway).
+
+**Nota aditiva [009]**: la brecha se **extiende** a la operación de **resolución** que los MCP de
+movimientos invocan contra el vault (`009-movimientos-idref`): mismo tramo MCP→vault, mismo modo
+relajado en entorno de prueba (sin verificar el token de aplicación; apoyo en la red privada
+`manubank-vault`). Misma condición de uso y misma remediación.
 
 <!--
 Plantilla para nuevas entradas:

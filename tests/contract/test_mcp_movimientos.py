@@ -10,6 +10,7 @@ import logging
 
 from src.mcp_cuentas.handlers.consultar_movimientos import consultar_movimientos_cuenta
 from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
+from src.tokenizacion.cliente_fake import TokenizacionFake
 from tests.conftest import AHORA, emitir_jwt
 
 REF_AHORROS = "0011-2233-4455-1234"
@@ -23,6 +24,7 @@ def _call(core, sub, *, anio=None, mes=None, tipo=None):
         mes=mes,
         tipo=tipo,
         core=core,
+        tokenizador=TokenizacionFake(),
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,
@@ -118,6 +120,7 @@ def _call_tarjeta(core, sub, *, anio=None, mes=None, tipo=None):
         mes=mes,
         tipo=tipo,
         core=core,
+        tokenizador=TokenizacionFake(),
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,

@@ -15,6 +15,7 @@ MANUBANK_DEMO_JWT (JWT de usuario de prueba).
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 
@@ -29,6 +30,24 @@ from src.shared.config import cargar_config
 _FLAGS_INTERACTIVO = {"-i", "--interactivo", "repl"}
 # Palabras para salir del REPL.
 _SALIR = {"salir", "exit", "quit", ":q"}
+
+
+class _SilenciarRuidoCierreMcp(logging.Filter):
+    """Oculta el ruido de *teardown* del cliente streamable-http de MCP (agentgateway).
+
+    Como el agente abre y cierra una sesión MCP por cada llamada a tool, al cerrarla el SDK:
+    (1) envía un DELETE que el gateway responde con 202 ("Session termination failed: 202"), y
+    (2) puede recibir un evento SSE con el stream ya cerrado, que el SDK loguea —de forma engañosa—
+    como "Error parsing SSE message" (en realidad es un `ClosedResourceError` de cierre, el propio
+    SDK lo documenta). Ninguno es un fallo real: el resultado ya se leyó y los fallos de transporte
+    se mapean a `error_origen` en los clientes del MCP. Solo se descartan esos dos mensajes; el resto
+    del logger sigue visible.
+    """
+
+    _RUIDO = ("Session termination failed", "Error parsing SSE message")
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not any(s in record.getMessage() for s in self._RUIDO)
 
 
 def _jwt_demo() -> str:
@@ -105,6 +124,9 @@ def _repl(agente) -> None:
 
 
 def main() -> None:
+    # Silencia el ruido de cierre del cliente MCP (202 / SSE a mitad de teardown); ver el filtro.
+    logging.getLogger("mcp.client.streamable_http").addFilter(_SilenciarRuidoCierreMcp())
+
     argv = sys.argv[1:]
     agente = _construir_agente_demo()
 

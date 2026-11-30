@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from src.shared.tokenizacion_cliente import ReferenciaNoValida
 from src.tokenizacion.cliente_fake import TokenizacionFake
-from src.tokenizacion.vault import TokenInvalido
 from tests.conftest import emitir_jwt
 
 JWT = emitir_jwt("cli-001")
@@ -41,6 +41,7 @@ def test_inv_t2_idempotencia_lote():
 
 
 def test_inv_t5_resolver_invalido_indistinguible():
+    # [009] el cliente traduce la no-resolución a ReferenciaNoValida (contrato estable).
     tok = TokenizacionFake()
-    with pytest.raises(TokenInvalido):
+    with pytest.raises(ReferenciaNoValida):
         tok.resolver(jwt_usuario=JWT, tipo="cuenta", id_refs=["acct_no_existe_aaaaaaaaaaaaaaaaaaa"])

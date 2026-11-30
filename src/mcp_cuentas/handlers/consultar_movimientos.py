@@ -3,17 +3,20 @@
 Orden de procesamiento según contracts/mcp.movimientos.md y contracts/mcp.movimientos-pertenencia.md:
   1. validar JWT (contexto de seguridad)
   2. resolver el periodo (por defecto el mes de `ahora`) y validarlo (1..12, no futuro)
-  3. [005] si se indicó `numero`: validar PERTENENCIA aguas arriba (cuentas del sub con el JWT);
-     si no está entre sus cuentas (ajeno o inexistente) ⇒ no_pertenece sin consultar movimientos
-  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `numero`, acotado)
+  3. [009] si se indicó `id_ref`: RESOLVERLO contra el vault (en el MCP, Principio X) → número real,
+     y validar PERTENENCIA aguas arriba (cuentas del sub con el JWT). No resoluble/ajeno ⇒
+     no_pertenece (indistinguible) sin consultar movimientos; caída del vault ⇒ error_origen
+  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `id_ref`, acotado al
+     número resuelto)
   5. construir ResumenMovimientoCuenta[] EN CLARO (SEC-004)
-  6. auditar (sin PII; operacion, num_items, periodo=YYYY-MM)
+  6. auditar (sin PII; operacion, num_items, periodo=YYYY-MM; nunca el id_ref ni el número)
   7. devolver resultado
 
 Resultado ∈ {ok, sin_movimientos, no_pertenece, no_autenticado, error_origen, periodo_invalido}.
 
-[005] `numero` es un SELECTOR, nunca identidad ni prueba de propiedad: la pertenencia se decide por
-membresía en las cuentas del `sub` (Principio III / INV-MP1), no por el número recibido.
+[009] `id_ref` es un SELECTOR opaco (referencia de una consulta previa), nunca identidad ni prueba de
+propiedad: se resuelve en el MCP y la pertenencia se decide por membresía en las cuentas del `sub`
+(Principio III). **Supersede** el `numero` en claro de `005`. El número resuelto es de uso interno.
 
 ⚠️ SEC-004 (ver WARNING.MD): la referencia de la cuenta y la glosa viajan EN CLARO. La glosa es,
 además, texto no confiable del origen (vector de inyección TM9): es dato, nunca instrucción.
@@ -30,6 +33,11 @@ from src.shared import auditoria
 from src.shared.identificadores import normalizar_numero
 from src.shared.paginacion import TAMANO_PAGINA, paginar
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.tokenizacion_cliente import (
+    ClienteTokenizacion,
+    ReferenciaNoValida,
+    TokenizacionNoDisponible,
+)
 
 
 @dataclass(frozen=True)
@@ -79,10 +87,11 @@ def consultar_movimientos_cuenta(
     mes: int | None,
     tipo: TipoCuenta | None,
     core: CoreCuentasClient,
+    tokenizador: ClienteTokenizacion,
     jwt_secret: str | None,
     jwt_algoritmo: str,
     ahora: datetime,
-    numero: str | None = None,
+    id_ref: str | None = None,
     desde: int = 0,
 ) -> RespuestaConsulta:
     timestamp = ahora.isoformat()
@@ -112,10 +121,39 @@ def consultar_movimientos_cuenta(
         )
         return RespuestaConsulta(resultado="periodo_invalido")
 
-    # 3. [005] Si se indicó un numero, validar PERTENENCIA aguas arriba con el JWT (INV-MP1):
-    #    el numero es un selector; la pertenencia se decide por membresia en las cuentas del sub,
-    #    nunca por el numero recibido. Ajeno o inexistente ⇒ no_pertenece (indistinguible, INV-MP2).
-    if numero:
+    # 3. [009] Si se indicó un id_ref, RESOLVERLO en el MCP contra el vault (Principio X) y luego
+    #    validar PERTENENCIA aguas arriba con el número resuelto. El id_ref es un selector, no
+    #    identidad. No resoluble (inexistente/ajeno/otro tipo/expirado) ⇒ no_pertenece indistinguible
+    #    (INV-M3); caída del vault ⇒ error_origen (INV-M4). El número resuelto es de uso interno.
+    numero: str | None = None
+    if id_ref:
+        try:
+            numero = tokenizador.resolver(jwt_usuario=jwt_usuario, tipo="cuenta", id_refs=[id_ref])[
+                0
+            ]
+        except ReferenciaNoValida:
+            # No se filtra el id_ref en el log (INV-M7): solo resultado/num_items/periodo.
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_cuenta",
+                resultado="no_pertenece",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+        except TokenizacionNoDisponible:
+            auditoria.registrar(
+                contexto=contexto,
+                operacion="consultar_movimientos_cuenta",
+                resultado="error_origen",
+                num_items=0,
+                timestamp=timestamp,
+                periodo=periodo.etiqueta(),
+            )
+            return RespuestaConsulta(resultado="error_origen", periodo=periodo)
+
+        # 3b. Pertenencia defensiva (INV-M5): el número resuelto debe estar entre las cuentas del sub.
         try:
             cuentas = core.cuentas_del_usuario(jwt_usuario=jwt_usuario)  # type: ignore[arg-type]
         except CoreNoDisponible:
@@ -131,7 +169,6 @@ def consultar_movimientos_cuenta(
 
         propios = {normalizar_numero(c.numero_cuenta) for c in cuentas}
         if normalizar_numero(numero) not in propios:
-            # No se filtra el numero en el log (INV-MP5): solo resultado/num_items/periodo.
             auditoria.registrar(
                 contexto=contexto,
                 operacion="consultar_movimientos_cuenta",

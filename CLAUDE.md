@@ -67,6 +67,15 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   inexistente) ⇒ `no_pertenece`, respuesta **indistinguible** entre ambos casos (anti-enumeración) y
   distinta de `sin_movimientos`. Esto **supersede** la antigua regla de 004 de "la tool no recibe
   número" (INV-AMV5). La auditoría del intento denegado nunca registra el número. `[005]`
+- **Selector de movimientos por `id_ref`** — `[009]` **supersede** el `numero` en claro de `005`: las
+  tools de movimientos reciben un **`id_ref` opaco** (la referencia de una consulta previa de
+  cuentas/tarjetas) y el **MCP lo resuelve** contra el vault (en el handler, **no** el agente —
+  Principio X) → número real de uso interno, antes de validar pertenencia y consultar el core. El
+  cliente transversal distingue dos excepciones (`shared/tokenizacion_cliente.py`):
+  **`ReferenciaNoValida`** (no resoluble: inexistente/ajeno/otro tipo/**expirado**; Http=404, Fake
+  traduce `vault.TokenInvalido`) ⇒ **`no_pertenece`** (indistinguible, anti-enumeración); y
+  `TokenizacionNoDisponible` (caída) ⇒ `error_origen`. Sin estados nuevos; la auditoría nunca registra
+  el `id_ref` ni el número resuelto. La **salida** de movimientos sigue en claro (SEC-004 abierta). `[009]`
 - **Paginación y confirmación de periodo en movimientos** — los movimientos de un periodo se
   **ordenan por recencia** (fecha/hora desc, orden estable) y se **recortan a los 10 más recientes
   en el MCP** (helper transversal `shared/paginacion.py`: `TAMANO_PAGINA`, `paginar()`), nunca en el
