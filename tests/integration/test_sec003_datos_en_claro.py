@@ -28,7 +28,7 @@ def test_sec003_la_pii_ya_no_llega_a_la_salida_de_la_tool(core_demo_tarjetas):
     for tarjeta in salida["datos"]["tarjetas"]:
         assert "numero_tarjeta" not in tarjeta
         assert tarjeta["id_ref"].startswith("card_")
-        assert tarjeta["mostrar"].startswith("**** ")
+        assert tarjeta["masked"].startswith("**** ")
 
 
 def test_auditoria_de_negocio_si_queda_sin_pii(core_demo_tarjetas, caplog):

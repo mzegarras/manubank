@@ -4,7 +4,7 @@ Campos y restricciones según specs/001-consulta-cuentas/data-model.md y
 specs/004-consulta-movimientos/data-model.md.
 
 ✅ SEC-001 CERRADA ([008]): `ResumenCuenta` ya NO expone `numero_cuenta` en claro; lleva una
-referencia opaca (`id_ref`) y un número enmascarado (`mostrar`) producidos por el servicio de
+referencia opaca (`id_ref`) y un número enmascarado (`masked`) producidos por el servicio de
 tokenización. El número completo nunca sale del MCP hacia el agente (Principio III / FR-025).
 
 ⚠️ SEC-004 (ver WARNING.MD): `ResumenMovimientoCuenta` expone la referencia del producto y la
@@ -46,23 +46,23 @@ class ResumenCuenta(BaseModel):
     """Vista expuesta al agente/LLM.
 
     data-model.md → ResumenCuenta §2.1 ([008]): en vez del `numero_cuenta` en claro lleva `id_ref`
-    (referencia opaca, resoluble solo por el MCP) y `mostrar` (número enmascarado). El número real
+    (referencia opaca, resoluble solo por el MCP) y `masked` (número enmascarado). El número real
     nunca se expone al agente.
     """
 
     id_ref: str  # referencia opaca del número de cuenta (del vault)
-    mostrar: str  # número enmascarado, p. ej. "*** 1234"
+    masked: str  # número enmascarado, p. ej. "*** 1234"
     tipo: TipoCuenta
     moneda: str
     saldo_disponible: Decimal
     estado: EstadoCuenta
 
     @classmethod
-    def desde_cuenta(cls, cuenta: Cuenta, *, id_ref: str, mostrar: str) -> ResumenCuenta:
+    def desde_cuenta(cls, cuenta: Cuenta, *, id_ref: str, masked: str) -> ResumenCuenta:
         # [008] El número ya fue tokenizado en el handler; aquí solo se arma la vista expuesta.
         return cls(
             id_ref=id_ref,
-            mostrar=mostrar,
+            masked=masked,
             tipo=cuenta.tipo,
             moneda=cuenta.moneda,
             saldo_disponible=cuenta.saldo_disponible,

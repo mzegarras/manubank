@@ -15,8 +15,8 @@ class ItemEmitir(BaseModel):
     """Un valor a tokenizar. `ref` correlaciona pedido↔respuesta; único dentro del lote."""
 
     ref: str = Field(max_length=32)
-    tipo: str
-    valor: str = Field(min_length=1, max_length=64)
+    type: str
+    value: str = Field(min_length=1, max_length=64)
 
 
 class SolicitudEmitir(BaseModel):
@@ -26,7 +26,7 @@ class SolicitudEmitir(BaseModel):
 class ItemEmitido(BaseModel):
     ref: str
     id_ref: str  # opaco; patrón ^{prefijo}_[A-Za-z0-9_-]{22,}$
-    mostrar: str  # enmascarado; revela ≤ últimos 4; no se persiste
+    masked: str  # enmascarado; revela ≤ últimos 4; no se persiste
 
 
 class RespuestaEmitir(BaseModel):
@@ -35,13 +35,13 @@ class RespuestaEmitir(BaseModel):
 
 
 class SolicitudResolver(BaseModel):
-    tipo: str
+    type: str
     tokens: list[str] = Field(min_length=1, max_length=50)
 
 
 class ItemResuelto(BaseModel):
     token: str
-    valor: str  # valor real; uso interno del MCP, NUNCA se devuelve al agente
+    value: str  # valor real; uso interno del MCP, NUNCA se devuelve al agente
 
 
 class RespuestaResolver(BaseModel):

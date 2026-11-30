@@ -19,7 +19,7 @@ from datetime import datetime
 from src.shared import auditoria
 from src.shared.seguridad.contexto import ContextoDeSeguridad
 from src.tokenizacion.almacen import Almacen
-from src.tokenizacion.enmascarado import enmascarar
+from src.tokenizacion.enmascarado import MASCARAS_POR_DEFECTO, ReglaMascara, enmascarar
 from src.tokenizacion.referencias import generar_id_ref
 
 _SEP = "\x1f"
@@ -76,11 +76,14 @@ class VaultTokenizacion:
         token_ttl: int = 900,
         conv_ttl: int = 3600,
         conv_ttl_abs: int = 28800,
+        mascaras: dict[str, ReglaMascara] | None = None,
     ) -> None:
         self._almacen = almacen
         self._token_ttl = token_ttl
         self._conv_ttl = conv_ttl
         self._conv_ttl_abs = conv_ttl_abs
+        # [010] Reglas de enmascarado por tipo (de `mascaras.yaml` en el servicio; defaults en pruebas).
+        self._mascaras = mascaras if mascaras is not None else MASCARAS_POR_DEFECTO
 
     # ── conversación (TTL deslizante + tope absoluto) ──
 
@@ -110,7 +113,11 @@ class VaultTokenizacion:
         for item in items:
             id_ref = self._emitir_uno(p, conv_id, item, ahora_epoch)
             salidas.append(
-                SalidaTok(ref=item.ref, id_ref=id_ref, mostrar=enmascarar(item.tipo, item.valor))
+                SalidaTok(
+                    ref=item.ref,
+                    id_ref=id_ref,
+                    mostrar=enmascarar(item.tipo, item.valor, mascaras=self._mascaras),
+                )
             )
 
         auditoria.registrar(

@@ -86,9 +86,9 @@ def consultar_tarjetas(
     else:
         tokenizados = []
 
-    # 4. Construir la vista expuesta con id_ref + mostrar (SEC-003 cerrada; flags tri-estado).
+    # 4. Construir la vista expuesta con id_ref + masked (SEC-003 cerrada; flags tri-estado).
     resumenes = [
-        ResumenTarjeta.desde_tarjeta(t, id_ref=tok.id_ref, mostrar=tok.mostrar)
+        ResumenTarjeta.desde_tarjeta(t, id_ref=tok.id_ref, masked=tok.mostrar)
         for t, tok in zip(tarjetas, tokenizados)
     ]
     resultado: auditoria.Resultado = "ok" if resumenes else "sin_tarjetas"

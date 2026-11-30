@@ -38,7 +38,10 @@ def test_inv_mt2_pertenencia_por_jwt(core_demo_tarjetas: CoreTarjetasFake):
     assert len(r1.tarjetas) == 2
     assert all(not hasattr(t, "numero_tarjeta") for t in r1.tarjetas)
     assert all(t.id_ref.startswith("card_") for t in r1.tarjetas)
-    assert {t.mostrar for t in r1.tarjetas} == {"**** 1234", "**** 9876"}
+    assert {t.masked for t in r1.tarjetas} == {
+        "**** ***** ***** 1234",
+        "**** ***** ***** 9876",
+    }
 
     r2 = _consultar(core_demo_tarjetas, "cli-002")
     assert r2.resultado == "sin_tarjetas"
@@ -79,7 +82,7 @@ def test_inv_mt5_auditoria_en_error_sin_pii(core_demo_tarjetas: CoreTarjetasFake
 
 def test_inv_mt7_solo_lectura_no_muta_core(core_demo_tarjetas: CoreTarjetasFake):
     # [008] Se compara por el enmascarado (estable); el id_ref es opaco y puede variar entre vaults.
-    antes = {t.mostrar for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
+    antes = {t.masked for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
     # Una segunda consulta devuelve exactamente lo mismo (no hay escritura).
-    despues = {t.mostrar for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
+    despues = {t.masked for t in _consultar(core_demo_tarjetas, "cli-001").tarjetas}
     assert antes == despues

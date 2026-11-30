@@ -30,7 +30,7 @@ def test_inv_t2_solo_tarjetas_del_contexto(core_demo_tarjetas):
     for t in salida["datos"]["tarjetas"]:
         assert "numero_tarjeta" not in t
         assert t["id_ref"].startswith("card_")
-        assert t["mostrar"].startswith("**** ")
+        assert t["masked"].startswith("**** ")
 
 
 def test_inv_t3_sin_contexto_no_autenticado(core_demo_tarjetas):

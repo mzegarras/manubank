@@ -27,7 +27,7 @@ def test_inv2_solo_cuentas_del_contexto(core_demo):
     for c in salida["datos"]["cuentas"]:
         assert "numero_cuenta" not in c
         assert c["id_ref"].startswith("acct_")
-        assert c["mostrar"].startswith("*** ")
+        assert c["masked"].startswith("*** ")
 
 
 def test_inv3_sin_contexto_no_autenticado(core_demo):

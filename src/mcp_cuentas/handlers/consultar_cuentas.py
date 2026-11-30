@@ -84,9 +84,9 @@ def consultar_cuentas(
     else:
         tokenizados = []
 
-    # 4. Construir la vista expuesta con id_ref + mostrar (SEC-001 cerrada).
+    # 4. Construir la vista expuesta con id_ref + masked (SEC-001 cerrada).
     resumenes = [
-        ResumenCuenta.desde_cuenta(c, id_ref=t.id_ref, mostrar=t.mostrar)
+        ResumenCuenta.desde_cuenta(c, id_ref=t.id_ref, masked=t.mostrar)
         for c, t in zip(cuentas, tokenizados)
     ]
     resultado: auditoria.Resultado = "ok" if resumenes else "sin_cuentas"

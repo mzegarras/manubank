@@ -3,7 +3,7 @@
 Campos y restricciones según specs/003-mcp-tarjetas/data-model.md.
 
 ✅ SEC-003 CERRADA ([008]): `ResumenTarjeta` ya NO expone el PAN en claro; lleva una referencia
-opaca (`id_ref`) y un número enmascarado (`mostrar`) producidos por el servicio de tokenización
+opaca (`id_ref`) y un número enmascarado (`masked`) producidos por el servicio de tokenización
 (Principio III / FR-025). Los flags siguen sin ser sensibles.
 
 Los flags `compras_internet` / `compras_extranjero` son tri-estado `bool | None`:
@@ -48,11 +48,11 @@ class ResumenTarjeta(BaseModel):
     """Vista expuesta al agente/LLM.
 
     data-model.md → ResumenTarjeta §2.2 ([008]): en vez del PAN en claro lleva `id_ref` (referencia
-    opaca) y `mostrar` (PAN enmascarado). Los flags NO son sensibles y se mantienen tri-estado.
+    opaca) y `masked` (PAN enmascarado). Los flags NO son sensibles y se mantienen tri-estado.
     """
 
     id_ref: str  # referencia opaca del PAN (del vault)
-    mostrar: str  # PAN enmascarado, p. ej. "**** 1234"
+    masked: str  # PAN enmascarado, p. ej. "**** ***** ***** 1234"
     tipo: TipoTarjeta
     marca: str
     moneda: str
@@ -61,12 +61,12 @@ class ResumenTarjeta(BaseModel):
     compras_extranjero: bool | None
 
     @classmethod
-    def desde_tarjeta(cls, tarjeta: Tarjeta, *, id_ref: str, mostrar: str) -> ResumenTarjeta:
+    def desde_tarjeta(cls, tarjeta: Tarjeta, *, id_ref: str, masked: str) -> ResumenTarjeta:
         # [008] El PAN ya fue tokenizado en el handler; aquí solo se arma la vista expuesta.
         # Los flags se copian tal cual, respetando el tri-estado (nunca se asume un default).
         return cls(
             id_ref=id_ref,
-            mostrar=mostrar,
+            masked=masked,
             tipo=tarjeta.tipo,
             marca=tarjeta.marca,
             moneda=tarjeta.moneda,

@@ -6,7 +6,7 @@ del LLM. La tool NO define parámetros de número de cuenta / id / nombre (INV-2
 
 Salida y estados según contracts/agent-tool.consultar_cuentas-tarjetas.md.
 ✅ SEC-001 cerrada ([008]): la salida NO incluye el número de cuenta en claro; lleva una referencia
-opaca (`id_ref`) y un número enmascarado (`mostrar`).
+opaca (`id_ref`) y un número enmascarado (`masked`).
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ _DESCRIPCION = (
     "nunca de un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus "
     "cuentas o su saldo; no la uses para tarjetas ni para movimientos. Devuelve "
     "`{estado, mensaje, datos}`: `datos.cuentas` lista, por cuenta, su tipo, moneda, saldo "
-    "disponible, estado, una referencia (`id_ref`) y el número de cuenta enmascarado (`mostrar`, "
+    "disponible, estado, una referencia (`id_ref`) y el número de cuenta enmascarado (`masked`, "
     "p. ej. '*** 1234'). Para referirte a una cuenta ante el cliente usa el número enmascarado; "
     "conserva su `id_ref` por si otra operación necesita identificarla. `estado` puede ser: `ok` "
     "(hay cuentas), `sin_cuentas`, `no_autenticado` (sin sesión válida) o `error_origen` (no se "

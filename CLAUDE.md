@@ -96,7 +96,7 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `error_origen`, sin detalles técnicos), `datos` = campos mostrables; la transforma la **tool del
   agente** (el MCP mantiene su formato interno). Reutilízala en toda tool/MCP nuevo. `[006]`
 - **`src/tokenizacion/`** — servicio interno de tokenización `[008]`: emite referencias opacas
-  (`id_ref`, prefijo por tipo + aleatorio CSPRNG) + un valor enmascarado (`mostrar`, últimos 4) para
+  (`id_ref`, prefijo por tipo + aleatorio CSPRNG) + un valor enmascarado (`masked`, ≤ últimos 4) para
   cualquier PII, y las resuelve de vuelta SOLO para uso interno del MCP. Genérico (tipo como dato) con
   **autorización por scope de tipo**; vigencia **15 min fija por referencia** + TTL de conversación
   (gana el menor); partición por la terna `sub|azp|conversacionId`; almacén Redis (`almacen.py`:
@@ -109,8 +109,21 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `MANUBANK_TOKENIZACION_FAKE=true`. Mismo patrón core fake/http. El handler de cuentas/tarjetas gana
   un paso fijo **tokenizar** (validar JWT → core → **tokenizar** → construir → auditar → devolver);
   fallo del vault ⇒ `error_origen`, **nunca** número en claro. `ResumenCuenta`/`ResumenTarjeta`
-  exponen `id_ref`+`mostrar`, no el número. `auditoria.Resultado` suma `token_invalido` (aditivo, sin
+  exponen `id_ref`+`masked`, no el número. `auditoria.Resultado` suma `token_invalido` (aditivo, sin
   campos nuevos). `[008]`
+- **Contrato del vault en inglés + `masked` configurable** `[010]`: el contrato efectivo del vault usa
+  `type`/`value`/`masked` (antes `tipo`/`valor`/`mostrar`); el renombrado es **de punta a punta** e
+  incluye el campo `masked` que la capa del agente expone al LLM (`ResumenCuenta`/`ResumenTarjeta`,
+  descripciones de tools, evals) — excepción deliberada al español para estos nombres de campo. Los
+  nombres internos no-contrato pueden seguir en español (dataclasses `EntradaTok`/`SalidaTok`, DTO
+  `Tokenizado.mostrar`, kwargs `tipo=`); el mapeo ocurre en el borde (server/handler/cliente). El
+  OpenAPI `tokenizacion.yaml` quedó fuera de alcance (ya divergente). `[010]`
+- **Enmascarado por regex configurable** `[010]`: el `masked` se genera con una **regla por tipo** en
+  `src/tokenizacion/mascaras.yaml` (`patron`+`reemplazo` de `re.sub`, con `por_defecto`); añadir/ajustar
+  formato NO requiere código (`cargar_mascaras()` fail-safe a `MASCARAS_POR_DEFECTO` si falta/está mal el
+  YAML; `VaultTokenizacion(mascaras=...)`, ruta por `MANUBANK_MASCARAS_PATH`). Guardrail **duro** en
+  `enmascarado.py`: el `masked` nunca revela más de los últimos 4 caracteres aunque la config lo pida
+  (fail-closed a `"***"`, `MAX_REVELADO` no configurable); refuerza SEC-001/003. `[010]`
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
   agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool**;
   el **cliente MCP es por-target** (`src/agent/clients/`) y puede servir varias tools del mismo MCP.
@@ -209,7 +222,8 @@ fuente canónica de restricciones de campos; `contracts/*.md` definen invariante
   `ANTHROPIC_API_KEY`** (nunca falla por su ausencia). Cada feature añade sus casos; mantén cubiertos
   los obligatorios de la constitución (periodos relativos, datos ausentes, glosa inyectada, datos de
   tercero, falla de origen). `[006]`
-- Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `README.md`.
+- Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `specs/README.md`. Ademas actualiza el 
+`README.md`.
 
 ## Spec-kit
 
