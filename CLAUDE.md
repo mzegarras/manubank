@@ -124,6 +124,23 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   YAML; `VaultTokenizacion(mascaras=...)`, ruta por `MANUBANK_MASCARAS_PATH`). Guardrail **duro** en
   `enmascarado.py`: el `masked` nunca revela más de los últimos 4 caracteres aunque la config lo pida
   (fail-closed a `"***"`, `MAX_REVELADO` no configurable); refuerza SEC-001/003. `[010]`
+- **LLM Gateway + trazabilidad** `[011]`: el agente **ya no llama a Anthropic directamente**; su
+  **único egress** es agentgateway tanto para el **modelo** como para las herramientas. La
+  `ANTHROPIC_API_KEY` vive **solo en el gateway** (bloque `llm` provider `anthropic`); el agente usa
+  `ChatAnthropic(base_url=MANUBANK_LLM_GATEWAY_URL, model="anthropic/<modelo>")` y presenta el
+  **token de aplicación** del borde (no la clave del proveedor). agentgateway emite **trazas OTLP**
+  (un span por llamada al modelo y uno por herramienta, con `gen_ai.*` y duración/estado) hacia
+  **Jaeger**, activadas **por configuración** (`frontendPolicies.tracing`), muestreo completo. El
+  agente **solo propaga** contexto: OTel sin exportador (`src/agent/observabilidad.py`, gateado por
+  `MANUBANK_TRACING_ENABLED`, no-op y sin importar OTel si está off) + `instrumentation-httpx` inyecta
+  `traceparent`; el `conversacionId` viaja como cabecera **no sensible** `x-conversation-id` (→ tag
+  `conversation.id` por CEL en el gateway), **nunca** el `sub`. **Ninguna** traza lleva PII/secretos
+  ni contenido de mensajes/resultados (eval estructural `test_trazas_sin_pii`). Jaeger vive en una red
+  nueva `manubank-observabilidad` (solo gateway + jaeger); el agente **no** la comparte → el
+  aislamiento borde/interna/vault se mantiene. Los MCP señalan **`isError`** a nivel de protocolo ante
+  fallo de origen (helper `_señalar_error_origen` en `server.py`) para que el gateway marque el span
+  como error; el agente lo mapea a `error_origen`. Imagen del gateway **fijada** (no `latest`). No
+  cierra SEC-004/002/005; abre **SEC-006** (UI de Jaeger sin auth, solo prueba). `[011]`
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
   agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool**;
   el **cliente MCP es por-target** (`src/agent/clients/`) y puede servir varias tools del mismo MCP.
@@ -223,7 +240,7 @@ fuente canónica de restricciones de campos; `contracts/*.md` definen invariante
   los obligatorios de la constitución (periodos relativos, datos ausentes, glosa inyectada, datos de
   tercero, falla de origen). `[006]`
 - Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `specs/README.md`. Ademas actualiza el 
-`README.md`.
+`README.md` con los comandos para ejecutar y testear.
 
 ## Spec-kit
 

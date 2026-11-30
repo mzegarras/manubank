@@ -27,12 +27,20 @@ from mcp.client.streamable_http import streamable_http_client
 from src.agent.clients.resolucion import resolver_nombre_tool
 
 
+class _OrigenMcpError(Exception):
+    """[011] El MCP señaló un fallo de origen a nivel de protocolo (isError) — D-ERR / INV-A9."""
+
+
 class McpCuentasHttp:
-    def __init__(self, base_url: str, *, app_token: str | None = None) -> None:
+    def __init__(
+        self, base_url: str, *, app_token: str | None = None, conversacion_id: str | None = None
+    ) -> None:
         # p. ej. http://agentgateway:3000/mcp (la URL del gateway).
         self._url = base_url
         # Credencial de aplicación agente→gateway (de la config, no del LLM).
         self._app_token = app_token
+        # [011] conversacionId para correlación de trazas (cabecera no sensible; nunca el sub).
+        self._conversacion_id = conversacion_id
 
     def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
         argumentos: dict[str, str | int] = {"jwt_usuario": jwt_usuario or ""}
@@ -79,12 +87,15 @@ class McpCuentasHttp:
             return {"resultado": "error_origen", "periodo": None, "movimientos": []}
 
     async def _llamar(self, nombre_base: str, argumentos: dict) -> dict:
-        # Cliente HTTP con la credencial de aplicación como cabecera (si está configurada).
-        http_client = (
-            httpx.AsyncClient(headers={"Authorization": f"Bearer {self._app_token}"})
-            if self._app_token
-            else None
-        )
+        # Cliente HTTP con la credencial de aplicación y, [011], la cabecera de correlación de
+        # trazas `x-conversation-id` (no sensible). El `traceparent` lo inyecta automáticamente la
+        # instrumentación httpx cuando el tracing está activo (INV-A5/A6).
+        headers: dict[str, str] = {}
+        if self._app_token:
+            headers["Authorization"] = f"Bearer {self._app_token}"
+        if self._conversacion_id:
+            headers["x-conversation-id"] = self._conversacion_id
+        http_client = httpx.AsyncClient(headers=headers) if headers else None
         try:
             async with (
                 streamable_http_client(self._url, http_client=http_client) as (read, write),
@@ -94,6 +105,10 @@ class McpCuentasHttp:
                 # El gateway multi-target puede prefijar el nombre; se resuelve el real.
                 nombre_tool = await resolver_nombre_tool(session, nombre_base)
                 resultado = await session.call_tool(nombre_tool, argumentos)
+                # [011] D-ERR: fallo de origen señalado como isError → se trata como error_origen
+                # (cada método lo mapea a su forma de resultado). INV-A9.
+                if getattr(resultado, "isError", False):
+                    raise _OrigenMcpError()
                 return _extraer_dict(resultado)
         finally:
             if http_client is not None:

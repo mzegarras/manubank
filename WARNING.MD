@@ -127,6 +127,12 @@ cumplan el Principio X (frontera de confianza del Gateway; ver *Nota de versión
 documenta la brecha; tras remediar, una invocación directa al MCP desde la red interna sin token
 de aplicación debe ser rechazada.
 
+**Nota aditiva [011] — `011-trazabilidad-llm-gateway`**: la frontera del gateway se **extiende** al
+tráfico del **modelo** (LLM Gateway): el borde agente→gateway (ruta LLM) exige el token de
+aplicación (misma política que MCP) y el tramo gateway→Anthropic usa la clave del proveedor
+(custodiada solo en el gateway). No se introduce un tramo interno nuevo sin autenticar; la clase
+SEC-002 no empeora y su remediación comprometida (mTLS/token propio gateway→MCP) sigue pendiente.
+
 ---
 
 ## SEC-003 — Datos de tarjeta en claro hacia el LLM
@@ -314,6 +320,51 @@ alcanzable desde el agente ni es target del Gateway).
 movimientos invocan contra el vault (`009-movimientos-idref`): mismo tramo MCP→vault, mismo modo
 relajado en entorno de prueba (sin verificar el token de aplicación; apoyo en la red privada
 `manubank-vault`). Misma condición de uso y misma remediación.
+
+## SEC-006 — UI de Jaeger expuesta al host sin autenticación (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-11-30
+- **Feature / módulo**: `011-trazabilidad-llm-gateway`
+- **Principio incumplido**: ninguno de forma directa; es una superficie de exposición de entorno de
+  prueba, análoga a la consola de admin del gateway (ya advertida en `docker-compose.yml`).
+
+**Descripción**: Para poder consultar las trazas durante las pruebas, la **interfaz de Jaeger**
+(`http://localhost:16686`) se publica al host **sin autenticación**. El receptor OTLP (4317) **no**
+se publica (solo lo alcanza el gateway por la red `manubank-observabilidad`).
+
+**Impacto**: Cualquiera con acceso al host puede ver las trazas. Como las trazas **no** contienen
+PII ni contenido (FR-017/FR-018, verificado por `tests/evals/estructurales/test_trazas_sin_pii.py`),
+el dato expuesto se limita a metadatos (modelo, tokens, herramienta, duración, estado,
+`conversacionId`). Aun así, en producción una UI de observabilidad sin auth no es aceptable.
+
+**Condición de uso**: Solo entorno de prueba local. No publicar la UI (ni el puerto) en entornos
+compartidos o de producción sin autenticación/red privada delante.
+
+**Remediación comprometida**: En despliegues no locales, no publicar la UI al host (acceso por red
+privada/port-forward autenticado) o poner un proxy con autenticación delante de Jaeger.
+
+**Detección / verificación**: `tests/contract/test_compose_arranque.py::test_jaeger_solo_en_observabilidad_y_ui_al_host`
+fija que solo la UI (16686) se publica y que el OTLP no; el escenario E9 del quickstart verifica el
+aislamiento (el agente no alcanza Jaeger ni, por su medio, a MCP/vault).
+
+---
+
+## SEC-007 — (condicional) Captura de contenido de mensajes/resultados en trazas del gateway
+
+- **Severidad**: Alta (si se materializa)
+- **Estado**: **No abierta** (pendiente de verificación en el spike/quickstart de `011`)
+- **Feature / módulo**: `011-trazabilidad-llm-gateway`
+
+**Descripción**: La clase T7-trazas (fuga por telemetría) está **mitigada por diseño** en `011`
+(FR-017/FR-018: `remove:` de atributos sensibles, correlación por `conversacionId`, sin atributos de
+contenido). Queda por **verificar en runtime** (tarea T015 del feature) que la versión fijada de
+agentgateway **no** captura el contenido de prompts/respuestas por defecto. Si lo hiciera y no fuera
+desactivable, se **abriría SEC-007** como brecha **Alta** bloqueante, con remediación = desactivar la
+captura o filtrar el atributo. Mientras la verificación no esté hecha, trátese como riesgo abierto.
+
+---
 
 <!--
 Plantilla para nuevas entradas:

@@ -10,6 +10,13 @@ from dataclasses import dataclass
 class Config:
     # LLM
     modelo_claude: str
+    # [011] LLM Gateway: base_url de la ruta del modelo en el gateway (el SDK añade /v1/messages).
+    # El agente NO habla con Anthropic directamente; su único egress del modelo es el gateway, que
+    # custodia la ANTHROPIC_API_KEY (FR-001/FR-002). None ⇒ comportamiento previo (SDK por defecto).
+    llm_gateway_url: str | None
+    # [011] Activa la propagación de contexto de traza en el agente (solo-propagación, sin
+    # exportador; nunca se conecta a Jaeger). Desactivada por defecto (tests/CLI) — FR-015/FR-016.
+    tracing_enabled: bool
     # Integraciones
     mcp_gateway_url: str
     core_cuentas_url: str
@@ -43,6 +50,10 @@ def cargar_config() -> Config:
     return Config(
         # Por defecto el modelo más capaz de Claude (configurable por entorno).
         modelo_claude=os.getenv("MANUBANK_MODELO_CLAUDE", "claude-opus-4-8"),
+        # [011] En Docker: http://agentgateway:3000. Vacío/ausente ⇒ None (sin reruteo del modelo).
+        llm_gateway_url=(os.getenv("MANUBANK_LLM_GATEWAY_URL") or None),
+        tracing_enabled=os.getenv("MANUBANK_TRACING_ENABLED", "false").lower()
+        in ("1", "true", "yes"),
         # El agente apunta al gateway (no al MCP directamente): http://agentgateway:3000/mcp.
         mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:3000/mcp"),
         core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9000"),
