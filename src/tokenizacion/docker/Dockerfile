@@ -5,13 +5,14 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Dependencias del servicio (vault HTTP + almacén Redis).
+# Dependencias del servicio (vault HTTP + almacén Redis + reglas de enmascarado en YAML [010]).
 RUN pip install --no-cache-dir \
     "pydantic>=2" \
     "pyjwt>=2.8" \
     "redis>=5" \
     "fastapi>=0.110" \
-    "uvicorn>=0.29"
+    "uvicorn>=0.29" \
+    "pyyaml>=6"
 
 # Código fuente (src/shared es compartido).
 COPY src ./src
