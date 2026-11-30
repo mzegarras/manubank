@@ -33,8 +33,8 @@ def test_e1_ruta_feliz_via_gateway(core_demo):
     gateway = GatewayFake(McpClientFake(core_demo), app_token="tok-valido")
     tool = construir_tool(gateway, jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert len(salida["cuentas"]) == 1
+    assert salida["estado"] == "ok"
+    assert len(salida["datos"]["cuentas"]) == 1
 
 
 def test_e3_sin_credencial_el_gateway_rechaza(core_demo):
@@ -42,8 +42,8 @@ def test_e3_sin_credencial_el_gateway_rechaza(core_demo):
     tool = construir_tool(gateway, jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
     # La petición no llega al MCP: el agente lo trata como indisponibilidad (FR-008 / SC-007).
-    assert salida["resultado"] == "error_origen"
-    assert salida["cuentas"] == []
+    assert salida["estado"] == "error_origen"
+    assert salida["datos"]["cuentas"] == []
 
 
 def test_jwt_de_usuario_cruza_intacto(core_demo):
@@ -52,5 +52,5 @@ def test_jwt_de_usuario_cruza_intacto(core_demo):
     gateway = GatewayFake(McpClientFake(core_demo), app_token="tok-valido")
     tool = construir_tool(gateway, jwt_usuario=emitir_jwt("cli-002"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "sin_cuentas"
-    assert salida["cuentas"] == []
+    assert salida["estado"] == "sin_cuentas"
+    assert salida["datos"]["cuentas"] == []

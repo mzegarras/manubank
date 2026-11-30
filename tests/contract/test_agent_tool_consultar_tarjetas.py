@@ -24,15 +24,18 @@ def test_inv_t2_solo_tarjetas_del_contexto(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert all(t["numero_tarjeta"].startswith(("4111", "5500")) for t in salida["tarjetas"])
+    assert salida["estado"] == "ok"
+    assert salida["mensaje"]
+    assert all(
+        t["numero_tarjeta"].startswith(("4111", "5500")) for t in salida["datos"]["tarjetas"]
+    )
 
 
 def test_inv_t3_sin_contexto_no_autenticado(core_demo_tarjetas):
     tool = construir_tool(McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=None)
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
-    assert salida["tarjetas"] == []
+    assert salida["estado"] == "no_autenticado"
+    assert salida["datos"]["tarjetas"] == []
 
 
 def test_inv_t4_fallo_origen_sin_detalles():
@@ -42,8 +45,8 @@ def test_inv_t4_fallo_origen_sin_detalles():
 
     tool = construir_tool(McpCaido(), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "error_origen"
-    assert salida["tarjetas"] == []
+    assert salida["estado"] == "error_origen"
+    assert salida["datos"]["tarjetas"] == []
 
 
 def test_inv_t5_cada_tarjeta_reporta_ambos_flags(core_demo_tarjetas):
@@ -51,12 +54,13 @@ def test_inv_t5_cada_tarjeta_reporta_ambos_flags(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    for tarjeta in salida["tarjetas"]:
-        # Ambos flags SIEMPRE presentes; valor ∈ {True, False, None} (tri-estado).
+    etiquetas = ("habilitada", "deshabilitada", "no disponible")
+    for tarjeta in salida["datos"]["tarjetas"]:
+        # Ambos flags SIEMPRE presentes; normalizados a texto (Principio VII), sin inventar default.
         assert "compras_internet" in tarjeta
         assert "compras_extranjero" in tarjeta
-        assert tarjeta["compras_internet"] in (True, False, None)
-        assert tarjeta["compras_extranjero"] in (True, False, None)
+        assert tarjeta["compras_internet"] in etiquetas
+        assert tarjeta["compras_extranjero"] in etiquetas
 
 
 def test_inv_t6_filtra_por_tipo(core_demo_tarjetas):
@@ -64,5 +68,5 @@ def test_inv_t6_filtra_por_tipo(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({"tipo": "credito"})
-    assert salida["resultado"] == "ok"
-    assert all(t["tipo"] == "credito" for t in salida["tarjetas"])
+    assert salida["estado"] == "ok"
+    assert all(t["tipo"] == "credito" for t in salida["datos"]["tarjetas"])

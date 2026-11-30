@@ -19,6 +19,8 @@ from typing import Protocol
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
+from src.shared.resultado import a_resultado
+
 
 class EntradaConsultarMovimientosCuenta(BaseModel):
     # Parámetros permitidos: periodo (opcional) y filtro por tipo. Sin número/ id / nombre.
@@ -60,13 +62,16 @@ class McpMovimientosCuentaClient(Protocol):
 
 _DESCRIPCION = (
     "Consulta los movimientos de las cuentas del cliente autenticado en un mes. Por defecto el "
-    "mes actual; acepta un mes previo indicando 'anio' y 'mes'. Devuelve, por movimiento: fecha, "
-    "hora, glosa, moneda, importe (negativo = cargo, positivo = abono) y saldo resultante. Úsala "
-    "cuando el cliente pida ver sus movimientos, consumos o actividad de cuenta. Si el cliente "
-    "nombra una cuenta concreta, pasa su número en 'numero' para acotar a esa cuenta; si no, "
-    "omítelo y se devuelven todas sus cuentas. La identidad del cliente proviene del contexto "
-    "seguro de la conversación, no del número: el banco valida que la cuenta sea suya. Es solo "
-    "lectura."
+    "mes actual; para un mes previo indica 'anio' (p. ej. 2026) y 'mes' (1-12) juntos; no "
+    "consultes meses futuros. Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por "
+    "movimiento, fecha, hora, glosa, moneda, importe (negativo = cargo, positivo = abono) y saldo "
+    "resultante, y `datos.periodo` el mes consultado. `estado` puede ser: `ok`, `sin_movimientos`, "
+    "`periodo_invalido` (mes futuro o inválido), `no_pertenece` (el número indicado no es del "
+    "cliente), `no_autenticado` o `error_origen`. Úsala para movimientos/consumos/actividad de "
+    "cuenta; para tarjetas usa la herramienta de movimientos de tarjeta. Si el cliente nombra una "
+    "cuenta concreta, pasa su número en 'numero' (selector; si no, omítelo y se devuelven todas "
+    "sus cuentas); no lo inventes. La identidad proviene del contexto seguro, no del número: el "
+    "banco valida que la cuenta sea suya. Es solo lectura."
 )
 
 
@@ -84,8 +89,11 @@ def construir_tool(
         tipo: str | None = None,
         numero: str | None = None,
     ) -> dict:
-        return cliente.consultar_movimientos_cuenta(
-            jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero
+        return a_resultado(
+            "movimientos",
+            cliente.consultar_movimientos_cuenta(
+                jwt_usuario=jwt_usuario, anio=anio, mes=mes, tipo=tipo, numero=numero
+            ),
         )
 
     return StructuredTool.from_function(

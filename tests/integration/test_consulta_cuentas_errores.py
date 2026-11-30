@@ -14,13 +14,13 @@ from tests.conftest import McpClientFake, emitir_jwt
 def test_e4_sin_autenticacion(core_demo):
     tool = construir_tool(McpClientFake(core_demo), jwt_usuario=None)
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
+    assert salida["estado"] == "no_autenticado"
 
 
 def test_e4_jwt_malformado(core_demo):
     tool = construir_tool(McpClientFake(core_demo), jwt_usuario="esto-no-es-un-jwt")
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
+    assert salida["estado"] == "no_autenticado"
 
 
 def test_e7_fallo_de_origen(core_demo):
@@ -30,5 +30,5 @@ def test_e7_fallo_de_origen(core_demo):
 
     tool = construir_tool(McpClientFake(CoreCaido()), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "error_origen"
-    assert salida["cuentas"] == []
+    assert salida["estado"] == "error_origen"
+    assert salida["datos"]["cuentas"] == []

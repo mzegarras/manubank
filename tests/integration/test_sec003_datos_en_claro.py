@@ -27,7 +27,7 @@ def test_sec003_la_pii_llega_a_la_salida_de_la_tool(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    pans = {t["numero_tarjeta"] for t in salida["tarjetas"]}
+    pans = {t["numero_tarjeta"] for t in salida["datos"]["tarjetas"]}
     # SEC-003: el número de tarjeta completo viaja en claro hacia el contexto del LLM.
     assert PAN_COMPLETO in pans
 

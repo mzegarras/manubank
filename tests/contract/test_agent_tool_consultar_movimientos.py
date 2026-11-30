@@ -29,17 +29,17 @@ def test_inv_amv2_solo_movimientos_del_sub(core_demo_movimientos_cuenta):
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert salida["movimientos"]
-    assert all(m["numero_cuenta"] == REF_AHORROS for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["movimientos"]
+    assert all(m["numero_cuenta"] == REF_AHORROS for m in salida["datos"]["movimientos"])
 
 
 def test_inv_amv3_sin_contexto_no_autenticado(core_demo_movimientos_cuenta):
     """INV-AMV3: sin contexto válido ⇒ no_autenticado y no se consulta."""
     tool = construir_tool(McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=None)
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
-    assert salida["movimientos"] == []
+    assert salida["estado"] == "no_autenticado"
+    assert salida["datos"]["movimientos"] == []
 
 
 def test_inv_amv4_error_origen_sin_detalles(core_demo_movimientos_cuenta):
@@ -54,8 +54,8 @@ def test_inv_amv4_error_origen_sin_detalles(core_demo_movimientos_cuenta):
 
     tool = construir_tool(McpClientFake(CoreFalla()), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "error_origen"
-    assert salida["movimientos"] == []
+    assert salida["estado"] == "error_origen"
+    assert salida["datos"]["movimientos"] == []
 
 
 def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura():
@@ -75,8 +75,8 @@ def test_inv_amv6_por_defecto_mes_actual(core_demo_movimientos_cuenta):
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
-    assert all(m["fecha"].startswith("2026-11") for m in salida["movimientos"])
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
+    assert all(m["fecha"].startswith("2026-11") for m in salida["datos"]["movimientos"])
 
 
 # --- Caso tarjeta (US2, T018): mismas invariantes para la tool de movimientos de tarjeta ---
@@ -87,15 +87,15 @@ def test_inv_amv2_tarjeta_solo_movimientos_del_sub(core_demo_movimientos_tarjeta
         McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert all(m["numero_tarjeta"] == REF_CREDITO for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert all(m["numero_tarjeta"] == REF_CREDITO for m in salida["datos"]["movimientos"])
 
 
 def test_inv_amv3_tarjeta_sin_contexto_no_autenticado(core_demo_movimientos_tarjeta):
     tool = construir_tool_tarjeta(
         McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=None
     )
-    assert tool.invoke({})["resultado"] == "no_autenticado"
+    assert tool.invoke({})["estado"] == "no_autenticado"
 
 
 def test_inv_ap1_ap4_amv7_tarjeta_selector_numero():
@@ -110,5 +110,5 @@ def test_inv_amv6_tarjeta_por_defecto_mes_actual(core_demo_movimientos_tarjeta):
         McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
-    assert all(m["fecha"].startswith("2026-11") for m in salida["movimientos"])
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
+    assert all(m["fecha"].startswith("2026-11") for m in salida["datos"]["movimientos"])

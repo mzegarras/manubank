@@ -26,7 +26,7 @@ def test_sec001_la_pii_llega_a_la_salida_de_la_tool(core_demo):
     tool = construir_tool(McpClientFake(core_demo), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
     # SEC-001: el número de cuenta completo viaja en claro hacia el contexto del LLM.
-    assert salida["cuentas"][0]["numero_cuenta"] == NUMERO_COMPLETO
+    assert salida["datos"]["cuentas"][0]["numero_cuenta"] == NUMERO_COMPLETO
 
 
 @pytest.mark.xfail(strict=True, reason="SEC-001 abierta: la PII aún se expone al LLM")

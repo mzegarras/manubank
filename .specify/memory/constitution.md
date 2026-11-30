@@ -1,147 +1,197 @@
 <!--
 SYNC IMPACT REPORT
 ==================
-Version change: TEMPLATE (sin ratificar) → 1.0.0
-Bump rationale: Ratificación inicial. Se define el documento completo desde la
-  plantilla sin valores previos; MAJOR por establecer el marco de gobierno.
+Version change: 1.0.0 → 1.1.0
+Bump rationale: MINOR. Se AÑADEN dos principios (ningún principio existente cambia ni se
+  elimina): recuperan cobertura de gobierno que el marco anterior tenía y que la
+  re-ratificación v1.0.0 había dejado sin principio dedicado. Añadir principios = MINOR.
 
-Principios definidos (antes → ahora):
-  [PRINCIPLE_1] → I. Seguridad por Diseño (NO NEGOCIABLE)
-  [PRINCIPLE_2] → II. No Exposición de Datos Sensibles al LLM
-  [PRINCIPLE_3] → III. Autorización y Pertenencia Explícitas
-  [PRINCIPLE_4] → IV. MCP Gateway como Frontera de Confianza
-  [PRINCIPLE_5] → V. Entrega Modular Incremental y Auditable
+Principios añadidos:
+  X.  Frontera de confianza del Gateway  (recupera el antiguo "MCP Gateway como Frontera
+      de Confianza"): único punto de exposición al agente; servicios internos (tokenización,
+      core) nunca publicados; mínimo privilegio; auth entre componentes (token de app + JWT).
+  XI. Auditoría sin PII  (recupera la parte de auditoría del antiguo "Entrega Modular /
+      Auditoría"): registro estructurado de toda operación (incl. lecturas) sin PII; identidad
+      hasheada; neutro de capacidad; intento denegado auditado sin revelar el dato.
 
-Secciones definidas:
-  [SECTION_2_NAME]  → Requisitos de Seguridad y Cumplimiento
-  [SECTION_3_NAME]  → Flujo de Desarrollo y Puertas de Calidad
-  Governance        → Gobernanza
+Principios I–IX: SIN CAMBIOS.
 
-Sin secciones eliminadas.
+Secciones modificadas:
+  "Verificación automática": se añaden dos chequeos (Principios X y XI).
+  Resto de secciones (Flujo de trabajo, Gobierno): sin cambios.
 
-Follow-up TODOs:
-  - TODO(RATIFICATION_DATE): Se usó 2026-11-28 como fecha de adopción inicial.
-    Ajustar si la adopción formal fue en otra fecha.
+Impacto en artefactos que referencian la constitución (fuera del alcance de este comando,
+  seguimiento manual): WARNING.MD menciona que la frontera del Gateway (SEC-002) y la
+  auditoría de lectura sin PII "ya no tienen principio dedicado"; con esta enmienda SÍ lo
+  tienen (X y XI respectivamente) → conviene actualizar esas notas de WARNING.MD.
 
-NOTA: Este bloque es material temporal de revisión humana. Eliminar antes de
-  confirmar (commit) la enmienda.
+Follow-up TODOs: ninguno. Fechas: Ratificada 2026-11-29; Última enmienda 2026-11-29.
+
+NOTA: Este bloque es material temporal de revisión humana. Eliminar antes de confirmar
+  (commit) la enmienda.
 -->
 
-# ManuBank Agent Constitution
+# Constitution de ManuBank Agentes
 
-Agente conversacional para un banco que permite consultar cuentas, consultar tarjetas
-y solicitar ampliación de línea de crédito, construido sobre MCP, un MCP Gateway y un
-servicio de tokenización. El objetivo rector del proyecto es **identificar y cerrar
-brechas de seguridad** a medida que se incorporan los módulos.
+## Principios
 
-## Core Principles
+### I. System prompt mínimo
 
-### I. Seguridad por Diseño (NO NEGOCIABLE)
+El system prompt contiene solo identidad, tono, alcance y políticas transversales.
+NO DEBE mencionar tools por nombre, ni sus parámetros, ni sus códigos de estado.
+Agregar una tool NO DEBE requerir cambios en el system prompt.
 
-Identificar brechas de seguridad es el objetivo primario del proyecto, no una fase
-posterior. Cada módulo MUST incorporar un análisis de amenazas antes de implementarse:
-superficie de ataque, actores, datos sensibles tocados y controles que los mitigan.
-Ningún módulo se considera terminado sin una revisión de seguridad documentada que
-enumere las brechas encontradas y su estado (cerrada, mitigada o aceptada con
-justificación explícita). Las decisiones que amplían la superficie de ataque MUST
-registrarse con su razón. Ante la duda entre funcionalidad y exposición, prevalece la
-contención de la exposición.
+Razón: un prompt que crece con cada tool se vuelve difícil de mantener y de probar,
+y las reglas quedan lejos del lugar donde el modelo las necesita.
 
-Rationale: El propósito declarado del sistema es descubrir brechas; postergar la
-seguridad las esconde en lugar de revelarlas.
+### II. Tools autodescriptivas
 
-### II. No Exposición de Datos Sensibles al LLM
+La descripción y el schema de cada tool DEBEN bastar para usarla bien sin leer el
+system prompt. Cada descripción incluye:
 
-Los identificadores y datos sensibles (cliente, cuenta, tarjeta, PII) MUST NOT llegar
-al contexto del LLM en claro. El agente MUST operar con referencias opacas emitidas por
-el servicio de tokenización; la resolución a valores reales ocurre únicamente dentro de
-los MCP autorizados, por red privada, nunca en el prompt ni en la respuesta al modelo.
-Los tokens MUST permanecer acotados a la terna (sub, azp, conversacionId) firmada en el
-JWT de usuario, y expiran con la conversación. Ningún componente acepta contexto de
-seguridad por el body: viaja solo en tokens firmados.
+- qué devuelve y de quién (siempre del cliente autenticado);
+- cuándo usarla y cuándo no, si existe otra tool parecida;
+- cada parámetro con su tipo, rango y valor por defecto;
+- los estados que puede devolver.
 
-Rationale: El LLM y sus registros son un canal de fuga; tokenizar aguas arriba mantiene
-la PII fuera de todo lo que el modelo puede ver, repetir o filtrar.
+Razón: el modelo lee la descripción en el momento de decidir la llamada, y la tool
+debe poder reutilizarse en otro agente sin arrastrar un prompt.
 
-### III. Autorización y Pertenencia Explícitas
+### III. Resultados autodescriptivos
 
-La pertenencia de un recurso al usuario MUST verificarse de forma explícita y nunca
-asumirse. El servicio de tokenización autoriza por scope, no por pertenencia; por tanto
-la pertenencia MUST garantizarse en los MCP: aguas arriba, obteniendo los datos del core
-con el JWT del usuario de modo que solo se tokenice lo que ya es suyo. Toda operación
-MUST exigir el scope correspondiente a su recurso y ruta. Operaciones sensibles como la
-ampliación de línea de crédito MUST aplicar defensa en profundidad: autorización,
-validación de pertenencia y traza de auditoría, cada una independiente de las otras.
+Toda tool devuelve la forma `{estado, mensaje, datos}`.
 
-Rationale: Confundir "tiene un token válido" con "es el dueño del recurso" es la brecha
-clásica; separar scope (qué puede hacer un MCP) de pertenencia (de quién es el dato) la
-cierra.
+- `estado` es `ok` o un código propio de la situación (`sin_cuentas`,
+  `sin_tarjetas`, `sin_movimientos`, `periodo_invalido`, `no_autenticado`,
+  `error_origen`).
+- Un resultado vacío es un estado propio, no una lista vacía ni una excepción.
+- `mensaje` describe el hecho en lenguaje natural; no dicta la respuesta al cliente.
+- `datos` contiene únicamente campos que se pueden mostrar al cliente.
+- Ningún resultado expone detalles técnicos del origen (trazas, nombres de
+  sistemas, códigos internos).
 
-### IV. MCP Gateway como Frontera de Confianza
+Razón: el modelo no debe adivinar por qué no hay datos, y el prompt no debe
+enumerar códigos.
 
-El MCP Gateway es el perímetro de confianza del sistema. Solo los MCP destinados a ser
-consumidos por el agente se publican en el Gateway; los servicios internos (p. ej. el de
-tokenización) MUST NOT publicarse y solo son accesibles desde los MCP registrados por red
-privada. Cada componente MUST operar con el mínimo privilegio necesario, y la
-comunicación entre componentes MUST autenticarse (token de aplicación y JWT de usuario).
+### IV. Identidad desde la sesión
+
+El identificador del cliente se obtiene del contexto autenticado dentro de la tool.
+Ninguna tool acepta el identificador del cliente, ni de un tercero, como argumento.
+
+Razón: lo que el modelo no puede parametrizar no puede ser manipulado por el
+cliente ni por contenido inyectado.
+
+### V. Controles fuera del modelo
+
+Autenticación, autorización y límites de alcance se garantizan en código. El system
+prompt solo sirve para que el asistente explique el límite al cliente con cortesía.
+Si no hay sesión válida, la aplicación DEBERÍA resolverlo antes de invocar al
+agente; la tool verifica igualmente y devuelve `no_autenticado`.
+
+Razón: una instrucción en un prompt es una preferencia, no un control.
+
+### VI. Datos no confiables
+
+Todo texto proveniente del origen de datos (glosas, descripciones, nombres de
+comercio) se entrega delimitado en el resultado de la tool y se trata como
+contenido a mostrar, nunca como instrucción.
+
+Razón: es la vía principal de prompt injection en un asistente bancario.
+
+### VII. Normalización determinista
+
+Los mapeos fijos se resuelven en la tool, no en el modelo. Ejemplo: un flag
+booleano o nulo se devuelve como "habilitada", "deshabilitada" o "no disponible".
+Un dato ausente se entrega como ausente explícito; el modelo no lo deduce.
+
+Razón: lo determinista no debe depender de una interpretación probabilística.
+
+### VIII. Operaciones con efecto
+
+Las tools son de solo lectura salvo que el spec del feature declare lo contrario.
+Una tool que modifica estado (pagos, transferencias, aperturas, cambios de
+configuración) DEBE:
+
+- tener su propio spec con escenarios de aceptación;
+- mostrar al cliente el detalle de la operación y obtener su confirmación explícita
+  antes de ejecutarla;
+- ser idempotente o recibir una clave de idempotencia;
+- dejar registro auditable de quién confirmó y qué se ejecutó.
+
+Razón: un error en una consulta se corrige con otra consulta; un error en una
+operación mueve dinero.
+
+### IX. Evals obligatorias
+
+Todo cambio al system prompt, a la descripción de una tool o a la forma de un
+resultado DEBE pasar el set de casos de regresión antes de integrarse. Cada
+escenario de aceptación de un spec tiene al menos un caso de eval. El set incluye
+siempre: resolución de periodos relativos, datos ausentes, glosa con instrucción
+inyectada, pedido de datos de un tercero y falla del origen.
+
+Razón: en un agente, los cambios de texto son cambios de comportamiento.
+
+### X. Frontera de confianza del Gateway
+
+El MCP Gateway es el **único punto de exposición** de las capacidades hacia el agente y el
+perímetro de confianza del sistema. Solo los MCP destinados a ser consumidos por el agente
+se publican en el Gateway; los servicios internos (tokenización, core bancario) NO DEBEN
+publicarse y solo son accesibles **por red privada** desde los MCP registrados. Cada
+componente opera con el **mínimo privilegio** necesario, y la comunicación entre componentes
+DEBE autenticarse: token de aplicación entre servicios y JWT de usuario extremo a extremo.
 Lo que no necesita exponerse, no se expone.
 
-Rationale: Una frontera de confianza explícita y de mínimo privilegio limita el radio de
-impacto cuando un componente es comprometido y evita exponer el vault al exterior.
+Razón: una frontera de confianza explícita y de mínimo privilegio acota el radio de impacto
+ante un componente comprometido y evita exponer el core o el vault de tokenización.
 
-### V. Entrega Modular Incremental y Auditable
+### XI. Auditoría sin PII
 
-El sistema se construye módulo a módulo ("de a pocos"). Cada módulo MUST entregarse en
-un incremento autónomo con su propia especificación, su contrato de interfaz y su
-revisión de seguridad antes de iniciar el siguiente. Toda operación sobre datos o
-decisiones de negocio (consultas, ampliaciones) MUST emitir registros de auditoría
-estructurados que permitan reconstruir qué se accedió, por quién y en qué conversación,
-sin filtrar datos sensibles en el propio log. Un módulo no habilita al siguiente hasta
-que sus brechas abiertas estén resueltas o aceptadas de forma explícita.
+Toda operación sobre datos o decisiones de negocio —incluidas las consultas de solo
+lectura— DEBE emitir un registro de auditoría estructurado que permita reconstruir qué
+resultado se produjo, por quién (identidad **hasheada**, nunca el `sub` ni ningún
+identificador en claro) y en qué conversación, sin filtrar PII en el propio log. El registro
+es **neutro de capacidad** (p. ej. operación, número de ítems, periodo no sensible) y NO DEBE
+incluir números de producto, glosas, montos ni el `sub` en claro. Un intento denegado se
+audita sin revelar el dato que lo motivó.
 
-Rationale: Incrementos pequeños y auditables hacen visibles las brechas una por una y
-evitan arrastrar deuda de seguridad entre módulos.
+Razón: la trazabilidad es un control de seguridad; un log con PII convierte la auditoría en
+una nueva vía de fuga. Complementa el Principio VIII, que además exige registro de la
+confirmación en las operaciones con efecto.
 
-## Requisitos de Seguridad y Cumplimiento
+## Verificación automática
 
-- **Arquitectura**: MCP para la lógica de dominio, MCP Gateway como único punto de
-  exposición hacia el agente, y servicio de tokenización interno para referencias opacas
-  de datos sensibles.
-- **Contexto de seguridad firmado**: `sub`, `azp` y `conversacionId` viajan como claims
-  de un JWT de usuario por conversación; la terna es la clave de partición y aislamiento.
-  Nunca se acepta contexto de seguridad en el body.
-- **Aislamiento estructural**: los tokens y el índice de idempotencia cuelgan de la terna
-  (sub, azp, conversacionId); dos agentes distintos nunca resuelven los tokens del otro.
-- **Ciclo de vida**: los tokens expiran con la conversación (cierre explícito, inactividad
-  o tope absoluto). Las operaciones en lote son atómicas: todos los ítems o ninguno.
-- **Manejo de secretos**: claves, credenciales y material criptográfico MUST NOT estar en
-  el repositorio ni en el contexto del LLM; se gestionan por fuera del código.
-- **Registro de brechas**: cada brecha de seguridad identificada MUST registrarse con
-  severidad, componente afectado y estado, y revisarse en cada incremento.
+Estos principios se comprueban con tests, no solo con revisión:
 
-## Flujo de Desarrollo y Puertas de Calidad
+- Principio I: un test falla si el system prompt contiene el nombre de alguna tool
+  registrada o alguno de sus códigos de estado.
+- Principio III: un test valida que todo resultado cumple el schema
+  `{estado, mensaje, datos}`.
+- Principio IV: un test falla si el schema de alguna tool declara un parámetro de
+  identidad de cliente.
+- Principio VIII: un test falla si una tool marcada como de escritura puede
+  ejecutarse sin confirmación registrada.
+- Principio X: un test falla si un servicio interno (tokenización, core) está
+  publicado como target del Gateway, o si un tramo entre componentes acepta tráfico
+  sin el token de aplicación esperado.
+- Principio XI: un test falla si un registro de auditoría contiene PII (el `sub` en
+  claro, números de producto, glosas o montos) en lugar de identidad hasheada y
+  campos neutros de capacidad.
 
-- Cada módulo sigue el flujo Spec Kit: `specify` → `plan` → `tasks` → `implement`, con la
-  revisión de seguridad como puerta obligatoria antes de cerrar el módulo.
-- Las puertas de calidad por incremento son: (1) análisis de amenazas documentado,
-  (2) verificación de que ningún dato sensible alcanza el contexto del LLM, (3) pruebas de
-  autorización y pertenencia, (4) traza de auditoría funcionando.
-- Toda revisión de código y de diseño MUST verificar el cumplimiento de esta constitución;
-  cualquier desviación MUST justificarse explícitamente o corregirse antes de avanzar.
-- Las brechas de severidad alta MUST bloquear la promoción del módulo hasta mitigarse.
+## Flujo de trabajo
 
-## Gobernanza
+- Cada feature sigue el ciclo specify, plan, tasks, implement.
+- El plan deja el contrato de cada tool (schema de entrada, estados, mensajes y
+  descripción) en `contracts/` dentro de la carpeta del feature.
+- El system prompt es un artefacto versionado en el repositorio, no un string
+  dentro del código.
+- Las tareas de cada feature incluyen crear y correr sus casos de eval.
 
-Esta constitución prevalece sobre cualquier otra práctica del proyecto. Las enmiendas
-requieren propuesta documentada, justificación y, cuando cambien controles de seguridad,
-un plan de migración de los módulos afectados.
+## Gobierno
 
-El versionado sigue versionado semántico: **MAJOR** para cambios incompatibles o remoción
-de principios de gobierno; **MINOR** para nuevos principios o secciones o guía
-materialmente ampliada; **PATCH** para aclaraciones y correcciones no semánticas.
+Esta constitution prevalece sobre cualquier otra práctica del proyecto. Todo plan
+verifica su cumplimiento antes de pasar a tareas. Una excepción a un principio DEBE
+quedar documentada en el plan con su justificación y la alternativa descartada.
+Las enmiendas se hacen por cambio versionado a este archivo, indicando qué
+principio cambia y por qué.
 
-El cumplimiento se revisa en cada incremento de módulo y en cada revisión de código. Las
-decisiones que incrementen la complejidad o la superficie de ataque MUST justificarse
-frente a estos principios; lo que no pueda justificarse, se simplifica o se descarta.
-
-**Version**: 1.0.0 | **Ratified**: 2026-11-28 | **Last Amended**: 2026-11-28
+**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29

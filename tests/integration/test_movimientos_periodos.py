@@ -34,36 +34,36 @@ def tool_tarjeta(core_demo_movimientos_tarjeta):
 
 def test_e4_cuenta_por_defecto_mes_actual(tool_cuenta):
     salida = tool_cuenta.invoke({})
-    assert salida["resultado"] == "ok"
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
-    assert all(m["fecha"].startswith("2026-11") for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
+    assert all(m["fecha"].startswith("2026-11") for m in salida["datos"]["movimientos"])
 
 
 def test_e4_cuenta_mes_previo(tool_cuenta):
     salida = tool_cuenta.invoke({"anio": 2026, "mes": 10})
-    assert salida["resultado"] == "ok"
-    assert salida["periodo"] == {"anio": 2026, "mes": 10}
-    assert salida["movimientos"]
-    assert all(m["fecha"].startswith("2026-10") for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 10}
+    assert salida["datos"]["movimientos"]
+    assert all(m["fecha"].startswith("2026-10") for m in salida["datos"]["movimientos"])
 
 
 def test_e4_cuenta_periodo_futuro_invalido(tool_cuenta):
-    assert tool_cuenta.invoke({"anio": 2027, "mes": 1})["resultado"] == "periodo_invalido"
-    assert tool_cuenta.invoke({"anio": 2026, "mes": 13})["resultado"] == "periodo_invalido"
+    assert tool_cuenta.invoke({"anio": 2027, "mes": 1})["estado"] == "periodo_invalido"
+    assert tool_cuenta.invoke({"anio": 2026, "mes": 13})["estado"] == "periodo_invalido"
 
 
 def test_e4_tarjeta_por_defecto_mes_actual(tool_tarjeta):
     salida = tool_tarjeta.invoke({})
-    assert salida["periodo"] == {"anio": 2026, "mes": 11}
-    assert all(m["fecha"].startswith("2026-11") for m in salida["movimientos"])
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
+    assert all(m["fecha"].startswith("2026-11") for m in salida["datos"]["movimientos"])
 
 
 def test_e4_tarjeta_mes_previo(tool_tarjeta):
     salida = tool_tarjeta.invoke({"anio": 2026, "mes": 10})
-    assert salida["resultado"] == "ok"
-    assert salida["periodo"] == {"anio": 2026, "mes": 10}
-    assert all(m["fecha"].startswith("2026-10") for m in salida["movimientos"])
+    assert salida["estado"] == "ok"
+    assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 10}
+    assert all(m["fecha"].startswith("2026-10") for m in salida["datos"]["movimientos"])
 
 
 def test_e4_tarjeta_periodo_futuro_invalido(tool_tarjeta):
-    assert tool_tarjeta.invoke({"anio": 2027, "mes": 1})["resultado"] == "periodo_invalido"
+    assert tool_tarjeta.invoke({"anio": 2027, "mes": 1})["estado"] == "periodo_invalido"

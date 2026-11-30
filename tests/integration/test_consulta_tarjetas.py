@@ -17,9 +17,9 @@ def test_e1_cliente_con_tarjetas(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-001")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "ok"
-    assert len(salida["tarjetas"]) == 2
-    credito = next(t for t in salida["tarjetas"] if t["tipo"] == "credito")
+    assert salida["estado"] == "ok"
+    assert len(salida["datos"]["tarjetas"]) == 2
+    credito = next(t for t in salida["datos"]["tarjetas"] if t["tipo"] == "credito")
     assert credito["marca"] == "visa"
     assert credito["moneda"] == "PEN"
     assert credito["estado"] == "activa"
@@ -31,14 +31,14 @@ def test_e4_no_devuelve_tarjetas_de_terceros(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-002")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "sin_tarjetas"
-    assert salida["tarjetas"] == []
+    assert salida["estado"] == "sin_tarjetas"
+    assert salida["datos"]["tarjetas"] == []
 
 
 def test_e5_sin_autenticacion(core_demo_tarjetas):
     tool = construir_tool(McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=None)
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
+    assert salida["estado"] == "no_autenticado"
 
 
 def test_e5_jwt_malformado(core_demo_tarjetas):
@@ -46,7 +46,7 @@ def test_e5_jwt_malformado(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario="esto-no-es-un-jwt"
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "no_autenticado"
+    assert salida["estado"] == "no_autenticado"
 
 
 def test_e6_cliente_sin_tarjetas(core_demo_tarjetas):
@@ -54,7 +54,7 @@ def test_e6_cliente_sin_tarjetas(core_demo_tarjetas):
         McpTarjetasClientFake(core_demo_tarjetas), jwt_usuario=emitir_jwt("cli-002")
     )
     salida = tool.invoke({})
-    assert salida["resultado"] == "sin_tarjetas"
+    assert salida["estado"] == "sin_tarjetas"
 
 
 def test_e8_fallo_de_origen(core_demo_tarjetas):
@@ -64,5 +64,5 @@ def test_e8_fallo_de_origen(core_demo_tarjetas):
 
     tool = construir_tool(McpTarjetasClientFake(CoreCaido()), jwt_usuario=emitir_jwt("cli-001"))
     salida = tool.invoke({})
-    assert salida["resultado"] == "error_origen"
-    assert salida["tarjetas"] == []
+    assert salida["estado"] == "error_origen"
+    assert salida["datos"]["tarjetas"] == []
