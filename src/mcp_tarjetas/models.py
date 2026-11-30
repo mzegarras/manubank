@@ -13,6 +13,8 @@ NO son datos sensibles.
 
 from __future__ import annotations
 
+from datetime import datetime
+from decimal import Decimal
 from enum import Enum
 
 from pydantic import BaseModel
@@ -69,4 +71,44 @@ class ResumenTarjeta(BaseModel):
             estado=tarjeta.estado,
             compras_internet=tarjeta.compras_internet,
             compras_extranjero=tarjeta.compras_extranjero,
+        )
+
+
+class MovimientoTarjeta(BaseModel):
+    """Vista interna del MCP (viene del core). NO sale del MCP tal cual. [004]"""
+
+    numero_tarjeta: str  # referencia del producto (PAN) — SENSIBLE
+    fecha_hora: datetime  # momento del movimiento (se expone separado en fecha + hora)
+    glosa: str  # descripción/concepto — SENSIBLE (SEC-004; texto no confiable, TM9)
+    moneda: str  # ISO 4217, p. ej. "PEN", "USD"
+    importe: Decimal  # con signo: negativo = cargo/consumo, positivo = abono/pago
+    saldo: Decimal  # saldo resultante tras el movimiento
+
+
+class ResumenMovimientoTarjeta(BaseModel):
+    """Vista expuesta al agente/LLM. [004]
+
+    data-model.md → ResumenMovimientoTarjeta. SEC-004: `numero_tarjeta` y `glosa` viajan EN CLARO.
+    """
+
+    numero_tarjeta: str  # SEC-004: EN CLARO
+    fecha: str  # YYYY-MM-DD
+    hora: str  # HH:MM
+    glosa: str  # SEC-004: EN CLARO
+    moneda: str
+    importe: Decimal  # signo = cargo/abono (sin transformar)
+    saldo: Decimal  # saldo resultante
+
+    @classmethod
+    def desde_movimiento(cls, mov: MovimientoTarjeta) -> ResumenMovimientoTarjeta:
+        # SEC-004: copia directa; solo se separan fecha y hora. Al remediar, aquí se
+        # tokeniza/enmascara la referencia (PAN) y se sanea la glosa.
+        return cls(
+            numero_tarjeta=mov.numero_tarjeta,
+            fecha=mov.fecha_hora.strftime("%Y-%m-%d"),
+            hora=mov.fecha_hora.strftime("%H:%M"),
+            glosa=mov.glosa,
+            moneda=mov.moneda,
+            importe=mov.importe,
+            saldo=mov.saldo,
         )

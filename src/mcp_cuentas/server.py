@@ -17,15 +17,12 @@ from mcp.server.mcpserver import MCPServer
 
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreCuentasHttp
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
+from src.mcp_cuentas.handlers.consultar_movimientos import consultar_movimientos_cuenta
 from src.mcp_cuentas.models import TipoCuenta
 from src.shared.config import cargar_config
 
 _config = cargar_config()
-_core = (
-    CoreCuentasFake()
-    if _config.core_fake
-    else CoreCuentasHttp(_config.core_cuentas_url)
-)
+_core = CoreCuentasFake() if _config.core_fake else CoreCuentasHttp(_config.core_cuentas_url)
 
 mcp = MCPServer("mcp-cuentas")
 
@@ -49,6 +46,43 @@ def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
     return {
         "resultado": respuesta.resultado,
         "cuentas": [c.model_dump(mode="json") for c in respuesta.cuentas],
+    }
+
+
+@mcp.tool()
+def consultar_movimientos_cuenta_tool(
+    jwt_usuario: str,
+    anio: int | None = None,
+    mes: int | None = None,
+    tipo: str | None = None,
+) -> dict:
+    """Devuelve los movimientos de las cuentas del cliente en un mes (en claro por SEC-004).
+
+    Por cada movimiento: fecha, hora, glosa, moneda, importe (cargo/abono con signo) y saldo
+    resultante. Por defecto el mes actual; `anio`/`mes` seleccionan un mes previo.
+
+    `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
+    `tipo`: filtro opcional 'ahorros' | 'corriente'.
+    """
+    tipo_enum = TipoCuenta(tipo) if tipo else None
+    respuesta = consultar_movimientos_cuenta(
+        jwt_usuario=jwt_usuario,
+        anio=anio,
+        mes=mes,
+        tipo=tipo_enum,
+        core=_core,
+        jwt_secret=_config.jwt_secret,
+        jwt_algoritmo=_config.jwt_algoritmo,
+        ahora=datetime.now(UTC),
+    )
+    return {
+        "resultado": respuesta.resultado,
+        "periodo": (
+            {"anio": respuesta.periodo.anio, "mes": respuesta.periodo.mes}
+            if respuesta.periodo
+            else None
+        ),
+        "movimientos": [m.model_dump(mode="json") for m in respuesta.movimientos],
     }
 
 

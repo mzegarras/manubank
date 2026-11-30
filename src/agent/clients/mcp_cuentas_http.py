@@ -20,9 +20,11 @@ import asyncio
 import contextlib
 import json
 
-import httpx2
+import httpx
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
+
+from src.agent.clients.resolucion import resolver_nombre_tool
 
 
 class McpCuentasHttp:
@@ -33,21 +35,36 @@ class McpCuentasHttp:
         self._app_token = app_token
 
     def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
+        argumentos: dict[str, str | int] = {"jwt_usuario": jwt_usuario or ""}
+        if tipo:
+            argumentos["tipo"] = tipo
         try:
-            return asyncio.run(self._consultar(jwt_usuario, tipo))
+            return asyncio.run(self._llamar("consultar_cuentas_tool", argumentos))
         except Exception:  # noqa: BLE001 — cualquier fallo de transporte con el gateway (caído,
             # no listo o credencial rechazada) se mapea a fallo de origen (FR-008); no se propaga
             # ni se filtra el detalle técnico.
             return {"resultado": "error_origen", "cuentas": []}
 
-    async def _consultar(self, jwt_usuario: str | None, tipo: str | None) -> dict:
-        argumentos: dict[str, str] = {"jwt_usuario": jwt_usuario or ""}
+    def consultar_movimientos_cuenta(
+        self, *, jwt_usuario: str | None, anio: int | None, mes: int | None, tipo: str | None
+    ) -> dict:
+        """Movimientos de cuenta vía el mismo gateway (cliente por-MCP, [004] D2)."""
+        argumentos: dict[str, str | int] = {"jwt_usuario": jwt_usuario or ""}
+        if anio is not None:
+            argumentos["anio"] = anio
+        if mes is not None:
+            argumentos["mes"] = mes
         if tipo:
             argumentos["tipo"] = tipo
+        try:
+            return asyncio.run(self._llamar("consultar_movimientos_cuenta_tool", argumentos))
+        except Exception:  # noqa: BLE001 — fallo de transporte → error_origen (FR-013).
+            return {"resultado": "error_origen", "periodo": None, "movimientos": []}
 
+    async def _llamar(self, nombre_base: str, argumentos: dict) -> dict:
         # Cliente HTTP con la credencial de aplicación como cabecera (si está configurada).
         http_client = (
-            httpx2.AsyncClient(headers={"Authorization": f"Bearer {self._app_token}"})
+            httpx.AsyncClient(headers={"Authorization": f"Bearer {self._app_token}"})
             if self._app_token
             else None
         )
@@ -57,7 +74,9 @@ class McpCuentasHttp:
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
-                resultado = await session.call_tool("consultar_cuentas_tool", argumentos)
+                # El gateway multi-target puede prefijar el nombre; se resuelve el real.
+                nombre_tool = await resolver_nombre_tool(session, nombre_base)
+                resultado = await session.call_tool(nombre_tool, argumentos)
                 return _extraer_dict(resultado)
         finally:
             if http_client is not None:

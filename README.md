@@ -8,6 +8,10 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
 - **Consulta de tarjetas** (`consultar_tarjetas` → MCP de Tarjetas): tipo, marca, moneda, estado
   y si las **compras por internet** y las **compras en el extranjero** están habilitadas o
   deshabilitadas. Ver [`specs/003-mcp-tarjetas`](specs/003-mcp-tarjetas/spec.md).
+- **Consulta de movimientos** (`consultar_movimientos_cuenta` / `consultar_movimientos_tarjeta` →
+  MCP de Cuentas / Tarjetas): por movimiento, fecha, hora, glosa, moneda, **importe** (cargo/abono
+  con signo) y **saldo** resultante; por defecto el **mes actual**, con opción a meses previos.
+  Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md).
 
 El agente **solo** alcanza los MCP a través del gateway (frontera de confianza, Principio IV): el
 gateway exige una credencial de aplicación y los MCP quedan aislados en una red interna sin puerto
@@ -19,6 +23,8 @@ agente conozca su dirección interna. Ver [`specs/002-gateway-agentgateway`](spe
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
 > - **SEC-003**: los datos de tarjeta (número/PAN) viajan **en claro** (sin tokenización). Los
 >   flags de compras por internet / en el extranjero no son sensibles.
+> - **SEC-004**: los movimientos viajan **en claro** (referencia de producto y **glosa**); la glosa
+>   es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca como orden.
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
@@ -60,14 +66,40 @@ Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 # 1) Levanta la frontera + los MCP (sin el agente todavía):
 docker compose up -d --build mcp-cuentas mcp-tarjetas agentgateway
 
-# 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env:
-docker compose run --rm agent "¿me muestras mis cuentas?"
-docker compose run --rm agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
+# 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
+#    Nota: el servicio `agent` NO se construye en el paso 1; usa --build (o `docker compose build
+#    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
+docker compose run --rm --build agent "¿me muestras mis cuentas?"
+docker compose run --rm --build agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
+
+# 3) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
+#    Necesita -it (TTY) y que `agent` reciba el flag -i como comando:
+docker compose run --rm --build -it agent -i
+
+# 4) (opcional) Shell del contenedor para depurar (sobrescribe el entrypoint; el prompt `#` es de sh,
+#    NO acepta lenguaje natural). Dentro, para un mensaje suelto: python -m src.agent.main "mensaje"
+#    o el REPL completo: python -m src.agent.main -i
+docker compose run --build -it --entrypoint sh agent
 ```
 
 El compose ya conecta el agente al gateway (`MANUBANK_MCP_GATEWAY_URL=http://agentgateway:3000/mcp`),
 le pasa la credencial de aplicación y lee `ANTHROPIC_API_KEY` de `.env`. Usa un JWT de prueba de
 `cli-001` por defecto; para otro cliente, `docker compose run --rm -e MANUBANK_DEMO_JWT=<jwt> agent "..."`.
+`--build` solo es necesario tras cambiar el código del agente; si no, puedes omitirlo.
+
+En el **modo interactivo** (`-i`) mantienes una conversación con contexto entre mensajes; se sale con
+`salir` (o `Ctrl-D`):
+
+```text
+ManuBank — chat interactivo. Escribe tu consulta y pulsa Enter.
+Para salir: 'salir' (o Ctrl-D).
+
+tú> ¿qué movimientos tuve este mes en mi cuenta?
+ManuBank> ...
+tú> ¿y en octubre?
+ManuBank> ...
+tú> salir
+```
 
 **Consola de admin de agentgateway** (⚠️ sin autenticación; solo inspección local):
 <http://localhost:15000/ui>. Readiness: `curl -sf http://localhost:15021/healthz/ready`.
@@ -125,9 +157,9 @@ No requieren Claude ni red (usan dobles en memoria):
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **54 passed, 2 xfailed**. Los dos `xfailed` son intencionales: las pruebas que validan
-la no exposición de PII fallarán hasta que se remedien **SEC-001** (cuentas) y **SEC-003**
-(tarjetas) integrando la tokenización.
+Se espera **88 passed, 3 xfailed**. Los tres `xfailed` son intencionales: las pruebas que validan
+la no exposición de PII fallarán hasta que se remedien **SEC-001** (cuentas), **SEC-003**
+(tarjetas) y **SEC-004** (movimientos) integrando la tokenización.
 
 ## Lint / formato
 

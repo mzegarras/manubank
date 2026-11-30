@@ -45,6 +45,16 @@ class _SesionFake:
     async def initialize(self):
         return None
 
+    async def list_tools(self):
+        # El cliente resuelve el nombre real de la tool vía list_tools (gateway multi-target).
+        class _Tool:
+            name = "consultar_cuentas_tool"
+
+        class _Listado:
+            tools: ClassVar[list] = [_Tool()]
+
+        return _Listado()
+
     async def call_tool(self, name, args):
         _SesionFake.capturado["tool"] = name
         _SesionFake.capturado["args"] = args

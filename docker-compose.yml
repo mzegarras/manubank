@@ -82,6 +82,10 @@ services:
     build:
       context: .
       dockerfile: src/agent/docker/Dockerfile
+    # Entrypoint explícito: el agente recibe el mensaje (o el flag -i) como argumento.
+    #   docker compose run --rm agent "muéstrame mis cuentas"   → un mensaje y termina
+    #   docker compose run --rm -it agent -i                    → chat interactivo (REPL)
+    entrypoint: ["python", "-m", "src.agent.main"]
     env_file:
       - .env
     environment:

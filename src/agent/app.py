@@ -14,6 +14,12 @@ from langchain_anthropic import ChatAnthropic
 from src.agent.prompts.system_prompt import SYSTEM_PROMPT
 from src.agent.tools.consultar_cuentas import McpCuentasClient
 from src.agent.tools.consultar_cuentas import construir_tool as construir_tool_cuentas
+from src.agent.tools.consultar_movimientos_cuenta import (
+    construir_tool as construir_tool_movimientos_cuenta,
+)
+from src.agent.tools.consultar_movimientos_tarjeta import (
+    construir_tool as construir_tool_movimientos_tarjeta,
+)
 from src.agent.tools.consultar_tarjetas import McpTarjetasClient
 from src.agent.tools.consultar_tarjetas import construir_tool as construir_tool_tarjetas
 from src.shared.config import Config, cargar_config
@@ -37,6 +43,9 @@ def construir_agente(
     tools = [
         construir_tool_cuentas(cliente_cuentas, jwt_usuario=jwt_usuario),
         construir_tool_tarjetas(cliente_tarjetas, jwt_usuario=jwt_usuario),
+        # [004] Las tools de movimientos reutilizan el cliente de su MCP respectivo (D2).
+        construir_tool_movimientos_cuenta(cliente_cuentas, jwt_usuario=jwt_usuario),
+        construir_tool_movimientos_tarjeta(cliente_tarjetas, jwt_usuario=jwt_usuario),
     ]
 
     return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)

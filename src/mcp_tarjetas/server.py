@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from mcp.server.mcpserver import MCPServer
 
 from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjetasHttp
+from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
 from src.shared.config import cargar_config
@@ -49,6 +50,43 @@ def consultar_tarjetas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
     return {
         "resultado": respuesta.resultado,
         "tarjetas": [t.model_dump(mode="json") for t in respuesta.tarjetas],
+    }
+
+
+@mcp.tool()
+def consultar_movimientos_tarjeta_tool(
+    jwt_usuario: str,
+    anio: int | None = None,
+    mes: int | None = None,
+    tipo: str | None = None,
+) -> dict:
+    """Devuelve los movimientos de las tarjetas del cliente en un mes (en claro por SEC-004).
+
+    Por cada movimiento: fecha, hora, glosa, moneda, importe (cargo/abono con signo) y saldo
+    resultante. Por defecto el mes actual; `anio`/`mes` seleccionan un mes previo.
+
+    `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
+    `tipo`: filtro opcional 'credito' | 'debito'.
+    """
+    tipo_enum = TipoTarjeta(tipo) if tipo else None
+    respuesta = consultar_movimientos_tarjeta(
+        jwt_usuario=jwt_usuario,
+        anio=anio,
+        mes=mes,
+        tipo=tipo_enum,
+        core=_core,
+        jwt_secret=_config.jwt_secret,
+        jwt_algoritmo=_config.jwt_algoritmo,
+        ahora=datetime.now(UTC),
+    )
+    return {
+        "resultado": respuesta.resultado,
+        "periodo": (
+            {"anio": respuesta.periodo.anio, "mes": respuesta.periodo.mes}
+            if respuesta.periodo
+            else None
+        ),
+        "movimientos": [m.model_dump(mode="json") for m in respuesta.movimientos],
     }
 
 
