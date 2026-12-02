@@ -286,6 +286,17 @@ movimientos (referencia del producto y **glosa**) sigue viajando en claro y la g
 vector de inyección (TM9). Un `id_ref` que no resuelve ⇒ `no_pertenece` (indistinguible, sin filtrar
 la referencia). Pendiente para cerrar SEC-004: tokenizar la salida de movimientos + saneo de glosa.
 
+**Nota aditiva [015] — `015-movimientos-idref-obligatorio`**: el `id_ref` pasa a **obligatorio** en las
+tools de movimientos; se **retira** el camino "sin selector ⇒ todos los productos". Esto **mitiga
+parcialmente** SEC-004: cada respuesta de movimientos queda acotada a **un** producto, reduciendo la
+cantidad de referencias y **glosas** en claro que entran al contexto del LLM (y que cruzan el Gateway)
+por turno. **No cierra** SEC-004: la **clase** de dato (referencia, glosa, importe, saldo) sigue
+viajando en claro y la glosa sigue siendo vector de inyección (TM9). Un `id_ref` ausente/vacío se trata
+como no resoluble ⇒ `no_pertenece` (indistinguible, anti-enumeración), sin tocar el core y sin filtrar
+la referencia. Como la resolución MCP→vault ahora corre en **todas** las consultas de movimientos (antes
+solo con selector), **SEC-005** aplica a más llamadas (misma clase, mismo entorno de prueba; sin brecha
+nueva). Pendiente para cerrar SEC-004: tokenizar la salida de movimientos + saneo de glosa.
+
 ---
 
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)

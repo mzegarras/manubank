@@ -17,26 +17,32 @@ REF_AHORROS = "0011-2233-4455-1234"
 REF_CREDITO = "4111-1111-1111-1234"
 
 
-def _call(core, sub, *, anio=None, mes=None, tipo=None):
+def _call(core, sub, *, anio=None, mes=None, tipo=None, numero=REF_AHORROS):
+    # [015] id_ref obligatorio: emitimos la referencia del producto en el MISMO vault y la pasamos.
+    tok = TokenizacionFake(ahora=AHORA)
+    jwt = emitir_jwt(sub)
+    [t] = tok.emitir(jwt_usuario=jwt, tipo="cuenta", valores=[numero])
     return consultar_movimientos_cuenta(
-        jwt_usuario=emitir_jwt(sub),
+        jwt_usuario=jwt,
         anio=anio,
         mes=mes,
         tipo=tipo,
         core=core,
-        tokenizador=TokenizacionFake(),
+        tokenizador=tok,
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,
+        id_ref=t.id_ref,
     )
 
 
 def test_inv_mmv2_pertenencia_por_jwt(core_demo_movimientos_cuenta):
-    """INV-MMV2: solo movimientos del sub; otro cliente sin actividad ⇒ sin_movimientos."""
+    """INV-MMV2: solo movimientos del sub; [015] un producto propio sin actividad en el periodo
+    (2026-09 vacío) ⇒ sin_movimientos (ya no se consulta "todos los productos")."""
     r = _call(core_demo_movimientos_cuenta, "cli-001")
     assert r.resultado == "ok"
     assert all(m.numero_cuenta == REF_AHORROS for m in r.movimientos)
-    r2 = _call(core_demo_movimientos_cuenta, "cli-002")
+    r2 = _call(core_demo_movimientos_cuenta, "cli-001", anio=2026, mes=9)
     assert r2.resultado == "sin_movimientos"
 
 
@@ -113,17 +119,22 @@ def test_inv_mmv7_solo_lectura_no_muta_el_core(core_demo_movimientos_cuenta):
 # --- Caso tarjeta (US2, T018): mismas invariantes ejecutando el handler de tarjeta ---
 
 
-def _call_tarjeta(core, sub, *, anio=None, mes=None, tipo=None):
+def _call_tarjeta(core, sub, *, anio=None, mes=None, tipo=None, numero=REF_CREDITO):
+    # [015] id_ref obligatorio: emitimos la referencia del producto en el MISMO vault y la pasamos.
+    tok = TokenizacionFake(ahora=AHORA)
+    jwt = emitir_jwt(sub)
+    [t] = tok.emitir(jwt_usuario=jwt, tipo="tarjeta", valores=[numero])
     return consultar_movimientos_tarjeta(
-        jwt_usuario=emitir_jwt(sub),
+        jwt_usuario=jwt,
         anio=anio,
         mes=mes,
         tipo=tipo,
         core=core,
-        tokenizador=TokenizacionFake(),
+        tokenizador=tok,
         jwt_secret=None,
         jwt_algoritmo="HS256",
         ahora=AHORA,
+        id_ref=t.id_ref,
     )
 
 
@@ -131,7 +142,9 @@ def test_inv_mmv2_tarjeta_pertenencia(core_demo_movimientos_tarjeta):
     r = _call_tarjeta(core_demo_movimientos_tarjeta, "cli-001")
     assert r.resultado == "ok"
     assert all(m.numero_tarjeta == REF_CREDITO for m in r.movimientos)
-    assert _call_tarjeta(core_demo_movimientos_tarjeta, "cli-002").resultado == "sin_movimientos"
+    # [015] sin_movimientos = producto propio sin actividad en el periodo (2026-09 vacío).
+    r2 = _call_tarjeta(core_demo_movimientos_tarjeta, "cli-001", anio=2026, mes=9)
+    assert r2.resultado == "sin_movimientos"
 
 
 def test_inv_mmv3_tarjeta_periodo_invalido(core_demo_movimientos_tarjeta):

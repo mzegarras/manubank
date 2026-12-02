@@ -33,6 +33,30 @@ def test_selector_es_id_ref_no_numero():
         assert "jwt_usuario" not in campos  # identidad nunca visible (Principio IV)
 
 
+def test_idref_es_obligatorio_en_el_schema_visible():
+    # [015] El selector `id_ref` pasa a REQUERIDO en el schema que ve el LLM (supersede la
+    # opcionalidad de 009); `jwt_usuario` nunca es requerido ni visible (Principio IV).
+    for tool in (
+        t_mov_cuenta(McpClientFake(), jwt_usuario=None),
+        t_mov_tarjeta(McpTarjetasClientFake(), jwt_usuario=None),
+    ):
+        assert "id_ref" in tool.args_schema["required"]
+        assert "jwt_usuario" not in tool.args_schema.get("required", [])
+
+
+def test_idref_ausente_es_no_pertenece_auditado_sin_idref(core_demo_movimientos_cuenta, caplog):
+    # [015] Sin selector ya no hay "todos": ausente ⇒ no_pertenece, auditado como tal (INV-M2/M9).
+    tool = t_mov_cuenta(
+        McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
+    )
+    with caplog.at_level(logging.INFO, logger="manubank.auditoria"):
+        salida = tool.invoke({})  # sin id_ref
+    assert salida["estado"] == "no_pertenece"
+    assert salida["datos"]["movimientos"] == []
+    registros = [r.getMessage() for r in caplog.records if r.name == "manubank.auditoria"]
+    assert registros and "no_pertenece" in registros[-1]
+
+
 def test_idref_no_resoluble_es_no_pertenece_sin_filtrar_referencia(
     core_demo_movimientos_cuenta, caplog
 ):

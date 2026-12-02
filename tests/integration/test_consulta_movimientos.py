@@ -1,26 +1,47 @@
-"""Integration tests de movimientos con dobles (T007, [004]).
+"""Integration tests de movimientos con dobles (T007, [004]; [015] id_ref obligatorio).
 
 Flujo tool del agente → handler real → core en memoria (sin Claude ni red). Cubre los escenarios
 E1, E5, E6, E7, E9 de quickstart.md para movimientos de cuenta. E3 (tarjeta) se añade en US2.
 E8 (fuera de alcance conversacional) y E10/E11 requieren Claude en vivo.
+
+[015] Las tools de movimientos exigen un `id_ref`: se obtiene listando los productos del cliente
+(consulta previa) y se pasa a la consulta de movimientos. Sin selector no hay consulta.
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
+
+from src.agent.tools.consultar_cuentas import construir_tool as construir_cuentas
 from src.agent.tools.consultar_movimientos_cuenta import construir_tool
 from src.agent.tools.consultar_movimientos_tarjeta import (
     construir_tool as construir_tool_tarjeta,
 )
+from src.agent.tools.consultar_tarjetas import construir_tool as construir_tarjetas
 from src.mcp_cuentas.clients.core_cuentas import CoreNoDisponible
+from src.mcp_cuentas.models import Cuenta, EstadoCuenta, TipoCuenta
 from tests.conftest import McpClientFake, McpTarjetasClientFake, emitir_jwt
+
+CUENTA_PROPIA = "0011-2233-4455-1234"
+
+
+def _id_ref_cuenta(cliente, jwt, i=0):
+    """Lista las cuentas del cliente y devuelve el `id_ref` de la i-ésima (consulta previa)."""
+    cuentas = construir_cuentas(cliente, jwt_usuario=jwt).invoke({})
+    return cuentas["datos"]["cuentas"][i]["id_ref"]
+
+
+def _id_ref_tarjeta(cliente, jwt, i=0):
+    tarjetas = construir_tarjetas(cliente, jwt_usuario=jwt).invoke({})
+    return tarjetas["datos"]["tarjetas"][i]["id_ref"]
 
 
 def test_e1_movimientos_cuenta_mes_actual(core_demo_movimientos_cuenta):
     """E1: cliente con movimientos en el mes actual → ok con campos correctos."""
-    tool = construir_tool(
-        McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
-    )
-    salida = tool.invoke({})
+    cliente = McpClientFake(core_demo_movimientos_cuenta)
+    jwt = emitir_jwt("cli-001")
+    id_ref = _id_ref_cuenta(cliente, jwt)
+    salida = construir_tool(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "ok"
     assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
     campos = {"numero_cuenta", "fecha", "hora", "glosa", "moneda", "importe", "saldo"}
@@ -28,41 +49,46 @@ def test_e1_movimientos_cuenta_mes_actual(core_demo_movimientos_cuenta):
 
 
 def test_e5_periodo_sin_movimientos(core_demo_movimientos_cuenta):
-    """E5: un mes válido sin actividad → sin_movimientos."""
-    tool = construir_tool(
-        McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
+    """E5: un mes válido sin actividad de ese producto → sin_movimientos."""
+    cliente = McpClientFake(core_demo_movimientos_cuenta)
+    jwt = emitir_jwt("cli-001")
+    id_ref = _id_ref_cuenta(cliente, jwt)
+    salida = construir_tool(cliente, jwt_usuario=jwt).invoke(
+        {"id_ref": id_ref, "anio": 2026, "mes": 9}  # septiembre sin movimientos
     )
-    salida = tool.invoke({"anio": 2026, "mes": 9})  # septiembre sin movimientos
     assert salida["estado"] == "sin_movimientos"
     assert salida["datos"]["movimientos"] == []
 
 
 def test_e6_pertenencia_no_devuelve_terceros(core_demo_movimientos_cuenta):
-    """E6: cada cliente solo ve sus movimientos; no hay forma de pedir los de otro."""
-    salida_a = construir_tool(
-        McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
-    ).invoke({})
-    salida_b = construir_tool(
+    """E6: cada cliente solo ve sus movimientos; [015] un cliente sin productos no obtiene ningún
+    `id_ref`, luego no puede consultar movimientos."""
+    cliente_a = McpClientFake(core_demo_movimientos_cuenta)
+    jwt_a = emitir_jwt("cli-001")
+    id_ref = _id_ref_cuenta(cliente_a, jwt_a)
+    salida_a = construir_tool(cliente_a, jwt_usuario=jwt_a).invoke({"id_ref": id_ref})
+    assert salida_a["estado"] == "ok"
+    assert all(m["numero_cuenta"] == CUENTA_PROPIA for m in salida_a["datos"]["movimientos"])
+    # cli-002 no tiene cuentas: la consulta previa no entrega ninguna referencia.
+    cuentas_b = construir_cuentas(
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-002")
     ).invoke({})
-    assert salida_a["estado"] == "ok"
-    assert salida_b["estado"] == "sin_movimientos"
-    assert salida_b["datos"]["movimientos"] == []
+    assert cuentas_b["datos"]["cuentas"] == []
 
 
 def test_e7_sin_autenticacion(core_demo_movimientos_cuenta):
-    """E7: sin JWT válido → no_autenticado y no se consulta."""
+    """E7: sin JWT válido → no_autenticado y no se consulta (la validación del JWT precede al id_ref)."""
     tool = construir_tool(McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=None)
-    salida = tool.invoke({})
+    salida = tool.invoke({"id_ref": "acct_cualquiera_xxxxxxxxxxxx"})
     assert salida["estado"] == "no_autenticado"
 
 
 def test_e3_movimientos_tarjeta_mes_actual(core_demo_movimientos_tarjeta):
     """E3: consumos de tarjeta del mes actual → ok, movimientos de tarjeta (no de cuenta)."""
-    tool = construir_tool_tarjeta(
-        McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=emitir_jwt("cli-001")
-    )
-    salida = tool.invoke({})
+    cliente = McpTarjetasClientFake(core_demo_movimientos_tarjeta)
+    jwt = emitir_jwt("cli-001")
+    id_ref = _id_ref_tarjeta(cliente, jwt)
+    salida = construir_tool_tarjeta(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "ok"
     assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
     assert all("numero_tarjeta" in m for m in salida["datos"]["movimientos"])
@@ -70,15 +96,27 @@ def test_e3_movimientos_tarjeta_mes_actual(core_demo_movimientos_tarjeta):
 
 
 def test_e9_fallo_de_origen():
-    """E9: el origen no responde → error_origen sin detalles técnicos."""
+    """E9: el origen no responde al pedir movimientos → error_origen sin detalles técnicos."""
 
     class CoreFalla:
+        # Entrega la cuenta para listar (emitir id_ref) y validar pertenencia, pero falla al pedir
+        # movimientos: así se ejercita la caída del core en el paso de consulta (no en la pertenencia).
         def cuentas_del_usuario(self, **_):
-            return []
+            return [
+                Cuenta(
+                    numero_cuenta=CUENTA_PROPIA,
+                    tipo=TipoCuenta.ahorros,
+                    moneda="PEN",
+                    saldo_disponible=Decimal(0),
+                    estado=EstadoCuenta.activa,
+                )
+            ]
 
         def movimientos_de_cuenta(self, **_):
             raise CoreNoDisponible("sin conexión")
 
-    tool = construir_tool(McpClientFake(CoreFalla()), jwt_usuario=emitir_jwt("cli-001"))
-    salida = tool.invoke({})
+    cliente = McpClientFake(CoreFalla())
+    jwt = emitir_jwt("cli-001")
+    id_ref = _id_ref_cuenta(cliente, jwt)
+    salida = construir_tool(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "error_origen"

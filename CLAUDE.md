@@ -76,6 +76,16 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   traduce `vault.TokenInvalido`) ⇒ **`no_pertenece`** (indistinguible, anti-enumeración); y
   `TokenizacionNoDisponible` (caída) ⇒ `error_origen`. Sin estados nuevos; la auditoría nunca registra
   el `id_ref` ni el número resuelto. La **salida** de movimientos sigue en claro (SEC-004 abierta). `[009]`
+- **`id_ref` obligatorio en movimientos** — `[015]` **supersede** la opcionalidad de `009` (FR-001) y el
+  default "sin selector ⇒ todos los productos" de `005`/`007`: el `id_ref` es **requerido** en ambas tools
+  de movimientos (sin default en la firma del `@mcp.tool()`, reordenado tras `jwt_usuario` → `required` en
+  el schema que ve el LLM, propagado solo vía `[012]`; el agente no cambia de lógica). Toda consulta de
+  movimientos queda acotada a **un** producto; no existe consulta agregada, así que preguntas
+  transversales (p. ej. duplicados) se resuelven **por producto** (fan-out, una consulta por `id_ref`). En
+  el handler desaparece la rama `if id_ref:` ("todos"); un `id_ref` **ausente/vacío** se trata como
+  referencia no resoluble ⇒ `no_pertenece` **indistinguible**, sin tocar el core (anti-enumeración, sin
+  estados nuevos). **Mitiga parcialmente** SEC-004 (menos referencias/glosas en claro por respuesta), sin
+  cerrarla. `[015]`
 - **Paginación y confirmación de periodo en movimientos** — los movimientos de un periodo se
   **ordenan por recencia** (fecha/hora desc, orden estable) y se **recortan a los 10 más recientes
   en el MCP** (helper transversal `shared/paginacion.py`: `TAMANO_PAGINA`, `paginar()`), nunca en el
