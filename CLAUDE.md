@@ -143,10 +143,25 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   cierra SEC-004/002/005; abre **SEC-006** (UI de Jaeger sin auth, solo prueba). `[011]`
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
   agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool**;
-  el **cliente MCP es por-target** (`src/agent/clients/`) y puede servir varias tools del mismo MCP.
-  `construir_agente` registra TODAS las tools. Una capacidad nueva puede ser **(a)** un target nuevo
+  el cliente del gateway es **genérico y único** (`src/agent/clients/mcp_http.py`: `McpGatewayHttp`,
+  sirve TODAS las tools de todos los targets vía `tools/list`/`invocar`; antes había uno por-target,
+  unificado en `[012]`). `construir_agente` registra TODAS las tools. Una capacidad nueva puede ser **(a)** un target nuevo
   `[003]` o **(b)** una operación nueva en un MCP ya publicado — en el caso (b) **no** cambian
   `gateway/agentgateway/config.yaml` ni `docker-compose.yml`. `[003]` `[004]`
+- **Descripción y schema de cada tool del agente = `tools/list` del MCP** `[012]`: el MCP es la **única
+  fuente de verdad** (Principio II). La descripción del `@mcp.tool()` (su **docstring**) se redacta en
+  términos del **contrato final** `{estado, mensaje, datos}` y sus estados (NO del formato interno del
+  MCP) y la guía por-parámetro va en `Annotated[T, Field(description=...)]`; el docstring **no** documenta
+  `jwt_usuario`. El wrapper del agente (`src/agent/tools/*.py`) NO copia descripción ni parámetros: es
+  **routing** (constantes `nombre_agente`/`nombre_base_mcp`/`capacidad`) que delega en
+  `tools/fabrica.construir_tool_mcp`. El cliente del gateway es **genérico y único**
+  (`src/agent/clients/mcp_http.py`: `McpGatewayHttp`): `listar_tools()` (memoizado) +
+  `invocar(nombre_base, argumentos)` — sin métodos tipados ni un cliente por-target (duplicado). En la entrada el
+  wrapper **solo** inyecta `jwt_usuario` (excluido del schema visible por nombre fijo `jwt_usuario` —
+  helper `src/shared/esquema_tool.py`: `excluir_identidad` + `descripcion_desde_docstring`; Principio IV,
+  eval `test_principio_iv_identidad`); en la salida transforma con `a_resultado` (III/VII). `construir_agente`
+  obtiene las definiciones al construir y **falla rápido** si el Gateway no responde (sin degradado ni
+  caché). Añadir/ajustar la descripción o parámetros de una capacidad toca **solo** el archivo del MCP. `[012]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

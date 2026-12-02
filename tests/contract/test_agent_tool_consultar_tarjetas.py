@@ -10,13 +10,18 @@ Verifica el contrato de `contracts/agent-tool.consultar_tarjetas.md`:
 
 from __future__ import annotations
 
-from src.agent.tools.consultar_tarjetas import EntradaConsultarTarjetas, construir_tool
+from src.agent.tools.consultar_tarjetas import construir_tool
 from tests.conftest import McpTarjetasClientFake, emitir_jwt
 
 
 def test_entrada_solo_admite_tipo():
-    campos = set(EntradaConsultarTarjetas.model_fields.keys())
-    assert campos == {"tipo"}  # sin numero_tarjeta / id / nombre (INV-T6 / TT2)
+    # [012] El schema viene de `tools/list` del MCP; solo `tipo` es visible y NUNCA `jwt_usuario`.
+    tool = construir_tool(McpTarjetasClientFake(), jwt_usuario=None)
+    campos = set(tool.args)
+    assert campos == {
+        "tipo"
+    }  # sin numero_tarjeta / id / nombre ni jwt_usuario (INV-T6 / INV-A2/A3)
+    assert "jwt_usuario" not in tool.args
 
 
 def test_inv_t2_solo_tarjetas_del_contexto(core_demo_tarjetas):
@@ -41,8 +46,9 @@ def test_inv_t3_sin_contexto_no_autenticado(core_demo_tarjetas):
 
 
 def test_inv_t4_fallo_origen_sin_detalles():
-    class McpCaido:
-        def consultar_tarjetas(self, **_):
+    class McpCaido(McpTarjetasClientFake):
+        # [012] Hereda listar_tools() (definiciones del MCP real) y solo falla al invocar.
+        def invocar(self, nombre_base, argumentos):
             return {"resultado": "error_origen", "tarjetas": []}
 
     tool = construir_tool(McpCaido(), jwt_usuario=emitir_jwt("cli-001"))

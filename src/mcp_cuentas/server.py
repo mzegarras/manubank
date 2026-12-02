@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import os
 from datetime import UTC, datetime
+from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
+from pydantic import Field
 
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreCuentasHttp
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
@@ -60,12 +62,27 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
+# [012] jwt_usuario: JWT firmado propagado por el Gateway (sub/azp/conversacionId). NO se documenta
+# en el docstring (el docstring es la descripción que lee el LLM) y el agente lo excluye del schema
+# visible e inyecta desde el contexto seguro (Principio IV).
 @mcp.tool()
-def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
-    """Devuelve las cuentas del cliente autenticado (resumen con id_ref + número enmascarado, [008]).
+def consultar_cuentas_tool(
+    jwt_usuario: str,
+    tipo: Annotated[
+        str | None,
+        Field(description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'."),
+    ] = None,
+) -> dict:
+    """Consulta las cuentas del cliente autenticado (del contexto seguro de la conversación, nunca de
+    un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus cuentas o su saldo;
+    no la uses para tarjetas ni para movimientos.
 
-    `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
-    `tipo`: filtro opcional 'ahorros' | 'corriente'.
+    Devuelve `{estado, mensaje, datos}`: `datos.cuentas` lista, por cuenta, su tipo, moneda, saldo
+    disponible, estado, una referencia opaca (`id_ref`) y el número de cuenta enmascarado (`masked`,
+    p. ej. '*** 1234'). Para referirte a una cuenta ante el cliente usa el número enmascarado; conserva
+    su `id_ref` por si otra operación necesita identificarla. `estado` puede ser: `ok` (hay cuentas),
+    `sin_cuentas`, `no_autenticado` (sin sesión válida) o `error_origen` (no se pudo obtener); `mensaje`
+    describe la situación en lenguaje natural. Es solo lectura.
     """
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_cuentas(
@@ -85,28 +102,64 @@ def consultar_cuentas_tool(jwt_usuario: str, tipo: str | None = None) -> dict:
     return salida
 
 
+# [012] jwt_usuario: JWT firmado propagado por el Gateway; no se documenta en el docstring y el agente
+# lo excluye del schema visible (Principio IV).  SEC-004: la salida de movimientos sigue en claro.
 @mcp.tool()
 def consultar_movimientos_cuenta_tool(
     jwt_usuario: str,
-    anio: int | None = None,
-    mes: int | None = None,
-    tipo: str | None = None,
-    id_ref: str | None = None,
-    desde: int = 0,
+    anio: Annotated[
+        int | None,
+        Field(description="Año del periodo (p. ej. 2026). Si se indica, indica también 'mes'."),
+    ] = None,
+    mes: Annotated[
+        int | None,
+        Field(
+            description="Mes del periodo, 1-12. Si se omite junto con 'anio', se usa el mes actual."
+        ),
+    ] = None,
+    tipo: Annotated[
+        str | None,
+        Field(description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'."),
+    ] = None,
+    id_ref: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Referencia de la cuenta a consultar: el `id_ref` que devolvió una consulta previa de "
+                "cuentas (p. ej. 'acct_...'). Indícalo SOLO si el cliente se refiere a una cuenta "
+                "concreta que ya listaste; si no, omítelo para ver todas sus cuentas. No inventes ni "
+                "construyas referencias: usa tal cual el `id_ref` que recibiste."
+            )
+        ),
+    ] = None,
+    desde: Annotated[
+        int,
+        Field(
+            description=(
+                "Desplazamiento de paginación: nº de movimientos ya mostrados de este mismo periodo. "
+                "Déjalo en 0 en la primera consulta. Para ver el resto cuando `datos.hay_mas` es "
+                "verdadero, vuelve a llamar con 'desde' igual a cuántos llevas mostrados (p. ej. 10, "
+                "luego 20). No es identidad ni prueba de propiedad; no lo inventes."
+            )
+        ),
+    ] = 0,
 ) -> dict:
-    """Devuelve los movimientos de las cuentas del cliente en un mes (en claro por SEC-004).
+    """Consulta los movimientos de las cuentas del cliente autenticado en un mes. Por defecto el mes
+    actual; para un mes previo indica 'anio' (p. ej. 2026) y 'mes' (1-12) juntos; no consultes meses
+    futuros. Úsala para movimientos/consumos/actividad de cuenta; para tarjetas usa la herramienta de
+    movimientos de tarjeta.
 
-    Por cada movimiento: fecha, hora, glosa, moneda, importe (cargo/abono con signo) y saldo
-    resultante. Por defecto el mes actual; `anio`/`mes` seleccionan un mes previo.
-
-    `jwt_usuario`: JWT firmado propagado por el Gateway (sub/azp/conversacionId).
-    `tipo`: filtro opcional 'ahorros' | 'corriente'.
-    `id_ref`: referencia opaca de una cuenta ([009]); si se indica, el MCP la resuelve contra el
-    servicio de tokenización, valida la pertenencia y acota a esa cuenta (no resoluble/ajena ⇒
-    `no_pertenece`). Es un selector, no identidad.
-    `desde`: desplazamiento de paginación ([007]); se devuelven hasta 10 (los más recientes) desde
-    esa posición. `total`/`hay_mas` indican el nº del periodo y si quedan más; `periodo_asumido`
-    indica que se asumió el mes actual (no se indicó periodo).
+    Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por movimiento, fecha, hora, glosa,
+    moneda, importe (negativo = cargo, positivo = abono) y saldo resultante, y `datos.periodo` el mes
+    consultado. `estado` puede ser: `ok`, `sin_movimientos`, `periodo_invalido` (mes futuro o inválido),
+    `no_pertenece` (la cuenta referida no es del cliente o la referencia ya no es válida),
+    `no_autenticado` o `error_origen`. Si el estado es `no_pertenece`, la referencia pudo caducar: vuelve
+    a consultar las cuentas para obtener una fresca. Devuelve como máximo los 10 movimientos más recientes
+    del periodo; `datos.total` es el total y `datos.hay_mas` indica si quedan más. Si `datos.hay_mas` es
+    verdadero, ofrece al cliente ver el resto y, cuando lo acepte, vuelve a llamar con 'desde' igual a
+    cuántos ya mostraste; no reordenes ni descartes movimientos por tu cuenta. Si `datos.periodo_asumido`
+    es verdadero (el cliente no indicó mes), confirma en tu respuesta el mes y año de `datos.periodo`. Es
+    solo lectura.
     """
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_movimientos_cuenta(

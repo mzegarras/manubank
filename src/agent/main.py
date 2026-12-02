@@ -22,8 +22,7 @@ import sys
 import jwt
 
 from src.agent.app import construir_agente
-from src.agent.clients.mcp_cuentas_http import McpCuentasHttp
-from src.agent.clients.mcp_tarjetas_http import McpTarjetasHttp
+from src.agent.clients.mcp_http import McpGatewayHttp
 from src.agent.observabilidad import init_observabilidad, span_turno
 from src.shared.config import cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
@@ -89,18 +88,15 @@ def _construir_agente_demo():
     # [011] conversacionId para la cabecera x-conversation-id de correlación de trazas (INV-A6).
     conv_id = _conversacion_id_demo(jwt_usuario, config)
 
-    # Credencial de aplicación agente→gateway (frontera de confianza, FR-011). Ambos clientes
-    # apuntan a la MISMA URL del gateway (multi-target); el agente no conoce la dirección interna
-    # de ningún MCP.
-    cliente_cuentas = McpCuentasHttp(
-        url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id
-    )
-    cliente_tarjetas = McpTarjetasHttp(
+    # [012] Un ÚNICO cliente genérico del gateway sirve todas las capacidades (multi-target tras la
+    # misma URL); el agente no conoce la dirección interna de ningún MCP. Credencial de aplicación
+    # agente→gateway (frontera de confianza, FR-011).
+    cliente = McpGatewayHttp(
         url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id
     )
     return construir_agente(
-        cliente_cuentas=cliente_cuentas,
-        cliente_tarjetas=cliente_tarjetas,
+        cliente_cuentas=cliente,
+        cliente_tarjetas=cliente,
         jwt_usuario=jwt_usuario,
         config=config,
     )

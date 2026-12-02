@@ -1,7 +1,7 @@
 """Contrato agente→gateway (T003 de la feature 002).
 
 Verifica el contrato `contracts/agent-gateway-conexion.md` a nivel del cliente HTTP real
-(`McpCuentasHttp`), con el transporte MCP doblado (sin red ni gateway real):
+(`McpGatewayHttp`), con el transporte MCP doblado (sin red ni gateway real):
 
 - INV-A1: el único destino del cliente es la URL del gateway.
 - INV-A2: el cliente envía la credencial de aplicación como cabecera `Authorization: Bearer`.
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-import src.agent.clients.mcp_cuentas_http as mod
+import src.agent.clients.mcp_http as mod
 
 
 class _TransporteCM:
@@ -77,8 +77,8 @@ def test_envia_credencial_y_destino_unico_es_el_gateway(monkeypatch):
     monkeypatch.setattr(mod, "streamable_http_client", fake_transport)
     monkeypatch.setattr(mod, "ClientSession", _SesionFake)
 
-    cliente = mod.McpCuentasHttp("http://agentgateway:3000/mcp", app_token="tok-123")
-    salida = cliente.consultar_cuentas(jwt_usuario="jwt-del-usuario", tipo=None)
+    cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok-123")
+    salida = cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt-del-usuario"})
 
     assert salida["resultado"] == "ok"
     # INV-A1: el destino es el gateway, no el MCP.
@@ -97,7 +97,43 @@ def test_fallo_del_gateway_se_mapea_a_error_origen(monkeypatch):
 
     monkeypatch.setattr(mod, "streamable_http_client", fake_transport)
 
-    cliente = mod.McpCuentasHttp("http://agentgateway:3000/mcp", app_token=None)
-    salida = cliente.consultar_cuentas(jwt_usuario="jwt-del-usuario", tipo=None)
+    cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token=None)
+    salida = cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt-del-usuario"})
 
-    assert salida == {"resultado": "error_origen", "cuentas": []}
+    assert salida == {"resultado": "error_origen"}
+
+
+def test_listar_tools_mapea_definiciones_del_cable(monkeypatch):
+    """[012] Regresión: `_listar` lee el `Tool` real del SDK `mcp` (atributo `input_schema`).
+
+    Esta ruta no la ejercitaban los otros tests (que solo invocan), y por eso pasó inadvertido un
+    `t.inputSchema` que no existe en el modelo del SDK. Aquí se usa un `Tool` doble con los atributos
+    reales (`name`, `description`, `input_schema`) y se verifica el mapeo a `DefinicionTool`.
+    """
+
+    class _Tool:
+        name = "consultar_cuentas_tool"
+        description = "desc del docstring"
+        input_schema: ClassVar[dict] = {
+            "type": "object",
+            "properties": {"jwt_usuario": {"type": "string"}, "tipo": {"type": "string"}},
+            "required": ["jwt_usuario"],
+        }
+
+    class _SesionListado(_SesionFake):
+        async def list_tools(self):
+            class _Listado:
+                tools: ClassVar[list] = [_Tool()]
+
+            return _Listado()
+
+    monkeypatch.setattr(mod, "streamable_http_client", lambda *a, **k: _TransporteCM())
+    monkeypatch.setattr(mod, "ClientSession", _SesionListado)
+
+    cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    defs = cliente.listar_tools()
+
+    assert len(defs) == 1
+    assert defs[0].name == "consultar_cuentas_tool"
+    assert defs[0].description == "desc del docstring"
+    assert defs[0].input_schema["properties"].keys() == {"jwt_usuario", "tipo"}

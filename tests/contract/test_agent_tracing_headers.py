@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-import src.agent.clients.mcp_cuentas_http as mod_cuentas
-import src.agent.clients.mcp_tarjetas_http as mod_tarjetas
+import src.agent.clients.mcp_http as mod_cuentas
+import src.agent.clients.mcp_http as mod_tarjetas
 
 
 class _TransporteCM:
@@ -73,13 +73,13 @@ async def _resolver_fake(session, nombre_base):
 
 
 def test_cuentas_envia_x_conversation_id_y_no_el_sub(monkeypatch):
-    cliente = mod_cuentas.McpCuentasHttp(
+    cliente = mod_cuentas.McpGatewayHttp(
         "http://agentgateway:3000/mcp", app_token="tok", conversacion_id="conv-xyz"
     )
     headers = _capturar_headers(
         monkeypatch,
         mod_cuentas,
-        lambda: cliente.consultar_cuentas(jwt_usuario="jwt", tipo=None),
+        lambda: cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt"}),
     )
     # httpx normaliza las claves a minúsculas.
     assert headers.get("x-conversation-id") == "conv-xyz"
@@ -90,23 +90,23 @@ def test_cuentas_envia_x_conversation_id_y_no_el_sub(monkeypatch):
 
 
 def test_tarjetas_envia_x_conversation_id(monkeypatch):
-    cliente = mod_tarjetas.McpTarjetasHttp(
+    cliente = mod_tarjetas.McpGatewayHttp(
         "http://agentgateway:3000/mcp", app_token="tok", conversacion_id="conv-xyz"
     )
     headers = _capturar_headers(
         monkeypatch,
         mod_tarjetas,
-        lambda: cliente.consultar_tarjetas(jwt_usuario="jwt", tipo=None),
+        lambda: cliente.invocar("consultar_tarjetas_tool", {"jwt_usuario": "jwt"}),
     )
     assert headers.get("x-conversation-id") == "conv-xyz"
 
 
 def test_sin_conversacion_id_no_rompe(monkeypatch):
-    cliente = mod_cuentas.McpCuentasHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = mod_cuentas.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
     headers = _capturar_headers(
         monkeypatch,
         mod_cuentas,
-        lambda: cliente.consultar_cuentas(jwt_usuario="jwt", tipo=None),
+        lambda: cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt"}),
     )
     assert "x-conversation-id" not in headers
     assert headers.get("authorization") == "Bearer tok"

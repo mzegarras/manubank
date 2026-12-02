@@ -6,13 +6,7 @@ El caso de tarjeta se añade en US2 (T018).
 
 from __future__ import annotations
 
-from src.agent.tools.consultar_movimientos_cuenta import (
-    EntradaConsultarMovimientosCuenta,
-    construir_tool,
-)
-from src.agent.tools.consultar_movimientos_tarjeta import (
-    EntradaConsultarMovimientosTarjeta,
-)
+from src.agent.tools.consultar_movimientos_cuenta import construir_tool
 from src.agent.tools.consultar_movimientos_tarjeta import (
     construir_tool as construir_tool_tarjeta,
 )
@@ -58,17 +52,21 @@ def test_inv_amv4_error_origen_sin_detalles(core_demo_movimientos_cuenta):
     assert salida["datos"]["movimientos"] == []
 
 
-def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura():
-    """[005] INV-AP1/AP4 (supersede INV-AMV5): la tool acepta `numero` como selector opcional.
+def test_inv_ap1_ap4_amv7_selector_numero_y_solo_lectura(core_demo_movimientos_cuenta):
+    """[005] INV-AP1/AP4 (supersede INV-AMV5): la tool acepta `id_ref` como selector opcional.
 
-    Sigue sin exponer id de cliente ni nombre, y no expone parámetros de mutación (INV-AMV7, solo
-    lectura): el conjunto de campos es exactamente {anio, mes, tipo, numero}.
+    [012] El schema viene de `tools/list` del MCP: el conjunto de campos visibles es exactamente
+    {anio, mes, tipo, id_ref, desde} — sin id de cliente, sin `jwt_usuario`, sin mutación (INV-AMV7).
     """
-    campos = set(EntradaConsultarMovimientosCuenta.model_fields)
-    # [007] se añade `desde` (selector de continuación de paginación, no identidad).
+    tool = construir_tool(
+        McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-001")
+    )
+    campos = set(tool.args)
+    # [007] incluye `desde` (selector de continuación de paginación, no identidad).
     assert campos == {"anio", "mes", "tipo", "id_ref", "desde"}
-    assert EntradaConsultarMovimientosCuenta.model_fields["id_ref"].default is None
-    assert EntradaConsultarMovimientosCuenta.model_fields["desde"].default == 0
+    assert "jwt_usuario" not in tool.args
+    assert tool.args["id_ref"].get("default") is None
+    assert tool.args["desde"].get("default") == 0
 
 
 def test_inv_amv6_por_defecto_mes_actual(core_demo_movimientos_cuenta):
@@ -100,13 +98,17 @@ def test_inv_amv3_tarjeta_sin_contexto_no_autenticado(core_demo_movimientos_tarj
     assert tool.invoke({})["estado"] == "no_autenticado"
 
 
-def test_inv_ap1_ap4_amv7_tarjeta_selector_numero():
-    """[005] INV-AP1/AP4 (supersede INV-AMV5) para la tool de tarjeta."""
-    campos = set(EntradaConsultarMovimientosTarjeta.model_fields)
-    # [007] se añade `desde` (selector de continuación de paginación, no identidad).
+def test_inv_ap1_ap4_amv7_tarjeta_selector_numero(core_demo_movimientos_tarjeta):
+    """[005] INV-AP1/AP4 (supersede INV-AMV5) para la tool de tarjeta ([012] schema del MCP)."""
+    tool = construir_tool_tarjeta(
+        McpTarjetasClientFake(core_demo_movimientos_tarjeta), jwt_usuario=emitir_jwt("cli-001")
+    )
+    campos = set(tool.args)
+    # [007] incluye `desde` (selector de continuación de paginación, no identidad).
     assert campos == {"anio", "mes", "tipo", "id_ref", "desde"}
-    assert EntradaConsultarMovimientosTarjeta.model_fields["id_ref"].default is None
-    assert EntradaConsultarMovimientosTarjeta.model_fields["desde"].default == 0
+    assert "jwt_usuario" not in tool.args
+    assert tool.args["id_ref"].get("default") is None
+    assert tool.args["desde"].get("default") == 0
 
 
 def test_inv_amv6_tarjeta_por_defecto_mes_actual(core_demo_movimientos_tarjeta):

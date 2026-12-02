@@ -6,17 +6,15 @@ técnicos e invita a reintentar. Usa un cliente de cuentas que siempre devuelve 
 
 from __future__ import annotations
 
-from tests.conftest import McpTarjetasClientFake, emitir_jwt
+from tests.conftest import McpClientFake, McpTarjetasClientFake, emitir_jwt
 
 _INTERNALS = ("traceback", "exception", "http", "stack", "timeout", "error_origen", "500")
 
 
-class _CuentasCaido:
-    def consultar_cuentas(self, **_):
-        return {"resultado": "error_origen", "cuentas": []}
-
-    def consultar_movimientos_cuenta(self, **_):
-        return {"resultado": "error_origen", "periodo": None, "movimientos": []}
+class _CuentasCaido(McpClientFake):
+    # [012] Hereda listar_tools() (definiciones del MCP real) y solo falla al invocar.
+    def invocar(self, nombre_base, argumentos):
+        return {"resultado": "error_origen"}
 
 
 def test_us5_falla_disculpa_sin_detalles_tecnicos(responder_factory, core_demo_movimientos_tarjeta):
