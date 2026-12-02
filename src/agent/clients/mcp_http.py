@@ -31,9 +31,21 @@ from typing import Any
 
 import httpx
 from mcp import ClientSession
+from mcp.client._probe import negotiate_auto
 from mcp.client.streamable_http import streamable_http_client
 
 from src.agent.clients.definicion import DefinicionTool
+
+
+async def _abrir_sesion(session: ClientSession) -> None:
+    """Negocia la **última** versión del protocolo MCP soportada por ambos extremos.
+
+    `negotiate_auto` sondea `server/discover` a la versión moderna más reciente que conoce el SDK
+    (p. ej. 2026-07-28) y, si el gateway no la soporta, **cae con elegancia** al handshake legacy
+    (`initialize`). Reemplaza al `session.initialize()` directo, que quedaba fijado a versiones
+    legacy. Solo errores de transporte se propagan; la incompatibilidad real es la única excepción
+    de protocolo que no se degrada (lo gestiona el SDK)."""
+    await negotiate_auto(session)
 
 
 class _OrigenMcpError(Exception):
@@ -103,7 +115,7 @@ class McpGatewayHttp:
                 streamable_http_client(self._url, http_client=http_client) as (read, write),
                 ClientSession(read, write) as session,
             ):
-                await session.initialize()
+                await _abrir_sesion(session)
                 listado = await session.list_tools()
                 return [
                     DefinicionTool(
@@ -126,7 +138,7 @@ class McpGatewayHttp:
                 streamable_http_client(self._url, http_client=http_client) as (read, write),
                 ClientSession(read, write) as session,
             ):
-                await session.initialize()
+                await _abrir_sesion(session)
                 # [013] El nombre ya viene resuelto (memoizado en `invocar`): no se pide `tools/list`.
                 resultado = await session.call_tool(nombre_tool, argumentos)
                 # [011] D-ERR: fallo de origen señalado como isError → se trata como error_origen.

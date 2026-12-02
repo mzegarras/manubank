@@ -14,6 +14,9 @@ from __future__ import annotations
 
 from typing import ClassVar
 
+import mcp_types as _mcp_types
+from mcp.shared.exceptions import MCPError
+
 import src.agent.clients.mcp_http as mod
 
 
@@ -41,6 +44,11 @@ class _SesionFake:
 
     async def __aexit__(self, *exc):
         return False
+
+    async def send_discover(self, version):
+        # Servidor legacy: no implementa `server/discover`. `negotiate_auto` degrada a `initialize`
+        # (misma negociación que el gateway real cuando no soporta el protocolo moderno).
+        raise MCPError(_mcp_types.METHOD_NOT_FOUND, "method not found")
 
     async def initialize(self):
         return None
