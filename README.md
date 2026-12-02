@@ -199,12 +199,15 @@ agente contra el gateway ya levantado (paso 1 de arriba):
 set -a; source .env; set +a
 .venv/bin/python - <<'PY'
 import jwt, warnings; warnings.filterwarnings("ignore")
-from src.agent.clients.mcp_http import McpGatewayHttp  # [012] cliente único y genérico del gateway
+from src.agent.clients.gateway_bridge import GatewayMcpBridge  # [014] cliente único (sesión persistente)
 j = jwt.encode({"sub":"cli-001","azp":"app","conversacionId":"c1"}, "clave-de-prueba", algorithm="HS256")
 url, tok = "http://localhost:3000/mcp", "token-de-prueba-agente"
 # [012] se invoca la tool por su nombre base; el JWT viaja como argumento `jwt_usuario`.
-print("E1 con credencial :", McpGatewayHttp(url, app_token=tok).invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"])   # ok
-print("E3 sin credencial :", McpGatewayHttp(url, app_token=None).invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"])  # error_origen
+# [014] GatewayMcpBridge mantiene UNA sesión viva; conviene cerrarla con .cerrar() al terminar.
+c1 = GatewayMcpBridge(url, app_token=tok)
+print("E1 con credencial :", c1.invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"]); c1.cerrar()   # ok
+c3 = GatewayMcpBridge(url, app_token=None)
+print("E3 sin credencial :", c3.invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"]); c3.cerrar()  # error_origen
 PY
 
 # E2: con el gateway detenido, no hay ruta directa al MCP → falla de forma controlada:
@@ -213,7 +216,8 @@ docker compose stop agentgateway
 ```
 
 Para tarjetas es idéntico invocando `.invocar("consultar_tarjetas_tool", {"jwt_usuario": j})` sobre
-el mismo `McpGatewayHttp` (un único cliente sirve todos los targets a través del gateway).
+el mismo `GatewayMcpBridge` (un único cliente con sesión persistente sirve todos los targets a través
+del gateway; `[014]` añade reintentos y reconexión ante microcortes).
 
 ### Modo local sin gateway (solo depurar el MCP)
 
@@ -241,7 +245,16 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/integration/test_consulta_tarjetas.py
 .venv/bin/python -m pytest tests/unit/test_tokenizacion_vault.py       # lógica del vault [008]
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
+# cliente del gateway: sesión singleton, reintentos/reconexión, pool HTTP [014]
+.venv/bin/python -m pytest tests/integration/test_sesion_singleton.py tests/contract/test_cliente_reintentos.py tests/contract/test_cliente_pool_http.py
 ```
+
+El cliente del gateway (`GatewayMcpBridge`, `[014]`) mantiene **una** sesión MCP viva por proceso
+(singleton), reintenta ante microcortes (`502/503/504`, `ConnectError`/`ReadTimeout`) con reconexión,
+y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.env.example`):
+`MANUBANK_MCP_MAX_REINTENTOS` (3), `MANUBANK_MCP_BACKOFF_BASE_SEG` (0.2),
+`MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
+**stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
 Se espera **199 passed, 12 skipped, 1 xfailed**.
 

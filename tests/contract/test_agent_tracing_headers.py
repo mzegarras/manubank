@@ -12,8 +12,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-import src.agent.clients.mcp_http as mod_cuentas
-import src.agent.clients.mcp_http as mod_tarjetas
+import mcp_types as _mcp_types
+from mcp.shared.exceptions import MCPError
+
+import src.agent.clients.gateway_bridge as mod_cuentas
+import src.agent.clients.gateway_bridge as mod_tarjetas
 
 
 class _TransporteCM:
@@ -33,6 +36,9 @@ class _SesionFake:
 
     async def __aexit__(self, *exc):
         return False
+
+    async def send_discover(self, version):
+        raise MCPError(_mcp_types.METHOD_NOT_FOUND, "method not found")
 
     async def initialize(self):
         return None
@@ -68,7 +74,7 @@ def _capturar_headers(monkeypatch, mod, hacer_llamada):
 
 
 def test_cuentas_envia_x_conversation_id_y_no_el_sub(monkeypatch):
-    cliente = mod_cuentas.McpGatewayHttp(
+    cliente = mod_cuentas.GatewayMcpBridge(
         "http://agentgateway:3000/mcp", app_token="tok", conversacion_id="conv-xyz"
     )
     headers = _capturar_headers(
@@ -85,7 +91,7 @@ def test_cuentas_envia_x_conversation_id_y_no_el_sub(monkeypatch):
 
 
 def test_tarjetas_envia_x_conversation_id(monkeypatch):
-    cliente = mod_tarjetas.McpGatewayHttp(
+    cliente = mod_tarjetas.GatewayMcpBridge(
         "http://agentgateway:3000/mcp", app_token="tok", conversacion_id="conv-xyz"
     )
     headers = _capturar_headers(
@@ -97,7 +103,7 @@ def test_tarjetas_envia_x_conversation_id(monkeypatch):
 
 
 def test_sin_conversacion_id_no_rompe(monkeypatch):
-    cliente = mod_cuentas.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = mod_cuentas.GatewayMcpBridge("http://agentgateway:3000/mcp", app_token="tok")
     headers = _capturar_headers(
         monkeypatch,
         mod_cuentas,

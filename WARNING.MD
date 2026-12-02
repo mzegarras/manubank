@@ -417,6 +417,23 @@ altera al asistente (se omite sin `ANTHROPIC_API_KEY`).
 
 ---
 
+## Nota [014] — Revisión de la feature de cliente singleton/resiliencia (sin brecha nueva)
+
+La feature `014` (cliente del gateway `GatewayMcpBridge`: sesión persistente, reintentos y
+reconexión) se revisó contra la constitución v1.1.0 y **no abre brechas nuevas** ni modifica las
+existentes: SEC-002 (frontera gateway→MCP sin token de app en prueba), SEC-004/SEC-008 (datos en
+claro de movimientos/descripción) y SEC-005 (MCP→vault) quedan **igual**. La opacidad del JWT ante
+el LLM se **preserva** (sigue como argumento excluido del schema, ahora resuelto por-petición vía
+`ContextVar`; `Authorization` mantiene el app-token). La idempotencia de escritura (token→folio,
+`013`) hace que un reintento **no** duplique el reclamo.
+
+- **Residual aceptado (sin PII, no es SEC)**: un reintento tras un microcorte que repite una llamada
+  cuya respuesta se perdió puede producir una **doble entrada de auditoría** del mismo intento
+  (semántica *at-least-once*). El log de auditoría sigue **sin PII** (Principio XI) y el efecto de
+  negocio no se duplica (idempotencia). No requiere ficha SEC.
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 
