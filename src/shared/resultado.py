@@ -49,6 +49,23 @@ MENSAJES: dict[str, dict[str, str]] = {
         "no_autenticado": _GENERICO_NO_AUTENTICADO,
         "error_origen": _GENERICO_ERROR,
     },
+    # [013] Capacidad de reclamos (preparar/presentar/consultar). `no_pertenece` es indistinguible
+    # entre un movimiento/folio inexistente y uno ajeno (anti-enumeración); invita a reintentar.
+    "reclamos": {
+        "ok": "Se encontraron los reclamos del cliente.",
+        "reclamo_creado": "Se registró el reclamo del cliente.",
+        "sin_reclamos": "El cliente no tiene reclamos registrados.",
+        # [013] La confirmación no es válida/expiró/es ajena: hay que volver a preparar el reclamo.
+        "token_invalido": (
+            "La confirmación del reclamo no es válida o expiró; vuelve a prepararlo y confírmalo."
+        ),
+        "no_pertenece": (
+            "No se encontró ese movimiento o reclamo asociado al cliente; vuelve a consultar y "
+            "reinténtalo."
+        ),
+        "no_autenticado": _GENERICO_NO_AUTENTICADO,
+        "error_origen": _GENERICO_ERROR,
+    },
 }
 
 # Etiquetas de los flags de tarjeta (Principio VII). None = no informado por el origen.

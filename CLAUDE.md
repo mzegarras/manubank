@@ -162,6 +162,28 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   eval `test_principio_iv_identidad`); en la salida transforma con `a_resultado` (III/VII). `construir_agente`
   obtiene las definiciones al construir y **falla rápido** si el Gateway no responde (sin degradado ni
   caché). Añadir/ajustar la descripción o parámetros de una capacidad toca **solo** el archivo del MCP. `[012]`
+- **`src/mcp_reclamos/`** — primera capacidad de **escritura** del proyecto (Principio VIII). MCP nuevo
+  = tercer target del gateway; vive **solo** en `manubank-interna` (**no** usa el vault). La escritura
+  es un **flujo de dos pasos**: `preparar_reclamo` valida pertenencia y **emite un token de
+  confirmación de un solo uso** (CSPRNG, TTL corto, ligado a la terna; `almacen_tokens.py`, estado
+  interno del MCP, reloj/fábrica inyectables) + devuelve el detalle a confirmar; `presentar_reclamo`
+  crea el reclamo **solo** con un token válido. El token es a la vez el **gate de confirmación
+  verificable en código** (eval `test_principio_viii_confirmacion`) **y la clave de idempotencia**
+  (token→folio: replay devuelve el mismo folio, no duplica). Tercera tool: `consultar_reclamos`
+  (lectura). La política transversal de "confirmar antes de ejecutar operaciones con efecto" vive en el
+  system prompt **sin nombrar tools** (Principio I); el detalle por-capacidad, en las descripciones. `[013]`
+- **Id de movimiento no sensible como selector `[013]`**: el reclamo señala el movimiento por un
+  **`id_movimiento`** que **no es PII** (a diferencia del número de producto); viaja **en claro** como
+  entrada y salida, **sin** tokenización (no reusa el `id_ref`/vault de `009`). Es el **`id_tx`** del
+  origen (número de transacción propio) cuando existe —así dos cargos **duplicados** (mismo
+  comercio/importe/producto, minutos de diferencia) son distinguibles y reclamables por separado— y
+  cae a un **hash de contenido** (`shared/identificadores.derivar_id_movimiento`) como fallback. `consultar_movimientos_*` lo **expone** (ajuste
+  aditivo de `004`). La pertenencia se valida aguas arriba (patrón `005`); inexistente o ajeno ⇒
+  `no_pertenece` **indistinguible**. El **número de producto nunca** aparece en la salida de reclamos. `[013]`
+- **Auditoría de escritura `[013]`**: `shared/auditoria.py` suma de forma aditiva `Resultado ∈
+  {reclamo_creado, sin_reclamos}` y un campo opcional **`referencia`** (folio del reclamo, **no PII**)
+  para dejar auditable "qué se ejecutó" (Principio VIII). Nunca se registra la descripción, el
+  `id_movimiento` ni el número de producto. Reutiliza `token_invalido` para el fallo de confirmación. `[013]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -192,6 +214,12 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   criptográficamente el token de aplicación en entorno de prueba (sin authorization server); se apoya
   en aislamiento de red (`manubank-vault`). Misma clase que SEC-002. El scope por tipo solo se exige
   si el token lo declara. Solo entorno de prueba.
+- **SEC-008 (ABIERTA/Aceptada, Media) `[013]`**: la **descripción libre** del reclamo es PII potencial
+  y **vector de prompt injection almacenado** (clase SEC-004 / TM9): viaja en claro al contexto del LLM
+  y se lee de vuelta en `consultar_reclamos`. Mitigada como dato (Principio VI, FR-010), nunca como
+  instrucción; la auditoría nunca la registra. Remediación: saneo/minimización. Test objetivo en
+  `xfail` (`tests/integration/test_sec008_descripcion_en_claro.py`). SEC-002 se extiende al target
+  `mcp-reclamos` (nota [013]); el MCP de reclamos no usa el vault, así que no toca SEC-005.
 
 ## Comandos
 

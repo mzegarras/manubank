@@ -19,6 +19,8 @@ from enum import Enum
 
 from pydantic import BaseModel
 
+from src.shared.identificadores import derivar_id_movimiento
+
 
 class TipoTarjeta(str, Enum):
     credito = "credito"
@@ -85,14 +87,33 @@ class MovimientoTarjeta(BaseModel):
     moneda: str  # ISO 4217, p. ej. "PEN", "USD"
     importe: Decimal  # con signo: negativo = cargo/consumo, positivo = abono/pago
     saldo: Decimal  # saldo resultante tras el movimiento
+    # [013] Número de transacción propio del origen (no sensible). Es el identificador ESTABLE y ÚNICO
+    # del movimiento: distingue dos cargos por lo demás idénticos (p. ej. un cargo duplicado). Si el
+    # origen no lo informa, `id_movimiento` cae a un hash de contenido (solo sirve si no hay duplicados).
+    id_tx: str | None = None
+
+    @property
+    def id_movimiento(self) -> str:
+        """[013] Identificador no sensible del movimiento: el `id_tx` del origen si existe; si no, un
+        hash del contenido (fallback)."""
+        if self.id_tx:
+            return self.id_tx
+        return derivar_id_movimiento(
+            numero=self.numero_tarjeta,
+            fecha_hora=self.fecha_hora,
+            importe=self.importe,
+            glosa=self.glosa,
+        )
 
 
 class ResumenMovimientoTarjeta(BaseModel):
     """Vista expuesta al agente/LLM. [004]
 
     data-model.md → ResumenMovimientoTarjeta. SEC-004: `numero_tarjeta` y `glosa` viajan EN CLARO.
+    [013] Incluye `id_movimiento` (no sensible) como selector para presentar un reclamo.
     """
 
+    id_movimiento: str  # [013] identificador no sensible del movimiento (selector de reclamos)
     numero_tarjeta: str  # SEC-004: EN CLARO
     fecha: str  # YYYY-MM-DD
     hora: str  # HH:MM
@@ -106,6 +127,7 @@ class ResumenMovimientoTarjeta(BaseModel):
         # SEC-004: copia directa; solo se separan fecha y hora. Al remediar, aquí se
         # tokeniza/enmascara la referencia (PAN) y se sanea la glosa.
         return cls(
+            id_movimiento=mov.id_movimiento,  # [013] no sensible (hash de contenido)
             numero_tarjeta=mov.numero_tarjeta,
             fecha=mov.fecha_hora.strftime("%Y-%m-%d"),
             hora=mov.fecha_hora.strftime("%H:%M"),

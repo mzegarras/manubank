@@ -196,6 +196,7 @@ def _movimientos_demo() -> dict[str, list[MovimientoCuenta]]:
     meses previos (2026-10) se añaden en la historia US3 (T029).
     """
     ahorros = "0011-2233-4455-1234"  # cuenta de ahorros de cli-001 (ver _datos_demo)
+    corriente = "0011-2233-4455-9876"  # [013] cuenta corriente de cli-001 (ver _datos_demo)
     return {
         "cli-001": [
             MovimientoCuenta(
@@ -304,6 +305,55 @@ def _movimientos_demo() -> dict[str, list[MovimientoCuenta]]:
                 moneda="PEN",
                 importe=Decimal("-85.30"),
                 saldo=Decimal("1530.75"),
+            ),
+            # [013] Mes actual (2026-12) en la cuenta de ahorros, con número de transacción (`id_tx`).
+            MovimientoCuenta(
+                id_tx="tx-cta-20261201-0001",
+                numero_cuenta=ahorros,
+                fecha_hora=datetime(2026, 12, 1, 8, 30),
+                glosa="Abono de haberes diciembre",
+                moneda="PEN",
+                importe=Decimal("1800.00"),
+                saldo=Decimal("4174.35"),
+            ),
+            # CARGO DUPLICADO en cuenta (escenario "cargo_duplicado"): dos débitos IGUALES en todo
+            # (glosa, importe, cuenta) con `id_tx` DISTINTO y 2 min de diferencia; solo el tx los separa.
+            MovimientoCuenta(
+                id_tx="tx-cta-20261202-0004",
+                numero_cuenta=ahorros,
+                fecha_hora=datetime(2026, 12, 2, 9, 15),
+                glosa="Pago suscripcion streaming",
+                moneda="PEN",
+                importe=Decimal("-39.90"),
+                saldo=Decimal("4134.45"),
+            ),
+            MovimientoCuenta(
+                id_tx="tx-cta-20261202-0005",
+                numero_cuenta=ahorros,
+                fecha_hora=datetime(2026, 12, 2, 9, 17),
+                glosa="Pago suscripcion streaming",
+                moneda="PEN",
+                importe=Decimal("-39.90"),
+                saldo=Decimal("4094.55"),
+            ),
+            # [013] Mes actual (2026-12) en la cuenta CORRIENTE 9876 (antes sin movimientos).
+            MovimientoCuenta(
+                id_tx="tx-cte-20261201-0002",
+                numero_cuenta=corriente,
+                fecha_hora=datetime(2026, 12, 1, 12, 0),
+                glosa="Transferencia a proveedor",
+                moneda="PEN",
+                importe=Decimal("-620.00"),
+                saldo=Decimal("1380.00"),
+            ),
+            MovimientoCuenta(
+                id_tx="tx-cte-20261203-0006",
+                numero_cuenta=corriente,
+                fecha_hora=datetime(2026, 12, 3, 16, 45),
+                glosa="Deposito en ventanilla",
+                moneda="PEN",
+                importe=Decimal("900.00"),
+                saldo=Decimal("2280.00"),
             ),
         ],
         # cli-002: sin movimientos

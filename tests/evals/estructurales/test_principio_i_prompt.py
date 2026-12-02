@@ -14,20 +14,27 @@ from src.agent.prompts.system_prompt import SYSTEM_PROMPT
 from src.agent.tools.consultar_cuentas import construir_tool as _t_cuentas
 from src.agent.tools.consultar_movimientos_cuenta import construir_tool as _t_mov_cuenta
 from src.agent.tools.consultar_movimientos_tarjeta import construir_tool as _t_mov_tarjeta
+from src.agent.tools.consultar_reclamos import construir_tool as _t_consultar_reclamos
 from src.agent.tools.consultar_tarjetas import construir_tool as _t_tarjetas
+from src.agent.tools.preparar_reclamo import construir_tool as _t_preparar_reclamo
+from src.agent.tools.presentar_reclamo import construir_tool as _t_presentar_reclamo
 from src.shared import auditoria
-from tests.conftest import McpClientFake, McpTarjetasClientFake
+from tests.conftest import McpClientFake, McpReclamosClientFake, McpTarjetasClientFake
 
 
 def _nombres_de_tools() -> set[str]:
     # [012] Los dobles exponen listar_tools() (definiciones del MCP real); solo leemos `.name`.
     cuentas = McpClientFake()
     tarjetas = McpTarjetasClientFake()
+    reclamos = McpReclamosClientFake()  # [013]
     return {
         _t_cuentas(cuentas, jwt_usuario=None).name,
         _t_tarjetas(tarjetas, jwt_usuario=None).name,
         _t_mov_cuenta(cuentas, jwt_usuario=None).name,
         _t_mov_tarjeta(tarjetas, jwt_usuario=None).name,
+        _t_preparar_reclamo(reclamos, jwt_usuario=None).name,
+        _t_presentar_reclamo(reclamos, jwt_usuario=None).name,
+        _t_consultar_reclamos(reclamos, jwt_usuario=None).name,
     }
 
 

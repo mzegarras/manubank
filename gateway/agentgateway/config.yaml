@@ -83,3 +83,8 @@ mcp:
     - name: mcp-tarjetas
       mcp:
         host: http://mcp-tarjetas:8000/mcp
+    # [013] MCP de Reclamos: tercer target (presentar/consultar reclamos). Mismo aislamiento de red
+    # que el resto; el agente sigue apuntando solo al gateway. No usa el vault.
+    - name: mcp-reclamos
+      mcp:
+        host: http://mcp-reclamos:8000/mcp

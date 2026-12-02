@@ -314,6 +314,46 @@ def _movimientos_demo() -> dict[str, list[MovimientoTarjeta]]:
                 importe=Decimal("500.00"),
                 saldo=Decimal("-1075.50"),
             ),
+            # [013] Mes actual (2026-12): consumos con número de transacción propio (`id_tx`).
+            MovimientoTarjeta(
+                id_tx="tx-20261201-0001",
+                numero_tarjeta=credito,
+                fecha_hora=datetime(2026, 12, 1, 10, 15),
+                glosa="Suscripcion Gym SmartFit",
+                moneda="PEN",
+                importe=Decimal("-89.00"),
+                saldo=Decimal("-1825.10"),
+            ),
+            # CARGO DUPLICADO (escenario de reclamo "cargo_duplicado"): dos cobros IGUALES en todo
+            # (comercio, importe, tarjeta) con número de transacción DISTINTO y ~1 min de diferencia.
+            # Solo el `id_tx` los distingue; el cliente puede reclamar UNO en concreto por su id.
+            MovimientoTarjeta(
+                id_tx="tx-20261202-0007",
+                numero_tarjeta=credito,
+                fecha_hora=datetime(2026, 12, 2, 13, 0),
+                glosa="Tienda XYZ",
+                moneda="PEN",
+                importe=Decimal("-250.00"),
+                saldo=Decimal("-2075.10"),
+            ),
+            MovimientoTarjeta(
+                id_tx="tx-20261202-0008",
+                numero_tarjeta=credito,
+                fecha_hora=datetime(2026, 12, 2, 13, 1),
+                glosa="Tienda XYZ",
+                moneda="PEN",
+                importe=Decimal("-250.00"),
+                saldo=Decimal("-2325.10"),
+            ),
+            MovimientoTarjeta(
+                id_tx="tx-20261203-0012",
+                numero_tarjeta=credito,
+                fecha_hora=datetime(2026, 12, 3, 9, 30),
+                glosa="Farmacia Universal",
+                moneda="PEN",
+                importe=Decimal("-45.50"),
+                saldo=Decimal("-2370.60"),
+            ),
         ],
         # cli-002: sin consumos
         "cli-002": [],

@@ -49,16 +49,18 @@ def _sesion_iserror():
     return _SesionFake
 
 
-async def _resolver_fake(session, nombre_base):
-    return nombre_base
+def _cliente_con_nombre(mod, base: str):
+    """Cliente con la resolución de nombre ya sembrada (sin `tools/list`), para aislar el mapeo D-ERR."""
+    cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente._nombre_cache[base] = base  # [013] evita que `invocar` pida `tools/list`
+    return cliente
 
 
 def test_cuentas_iserror_se_mapea_a_error_origen(monkeypatch):
     monkeypatch.setattr(mod_cuentas, "streamable_http_client", lambda *a, **k: _TransporteCM())
     monkeypatch.setattr(mod_cuentas, "ClientSession", _sesion_iserror())
-    monkeypatch.setattr(mod_cuentas, "resolver_nombre_tool", _resolver_fake)
 
-    cliente = mod_cuentas.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = _cliente_con_nombre(mod_cuentas, "consultar_cuentas_tool")
     salida = cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt"})
 
     assert salida == {"resultado": "error_origen"}
@@ -67,9 +69,8 @@ def test_cuentas_iserror_se_mapea_a_error_origen(monkeypatch):
 def test_movimientos_cuenta_iserror_se_mapea_a_error_origen(monkeypatch):
     monkeypatch.setattr(mod_cuentas, "streamable_http_client", lambda *a, **k: _TransporteCM())
     monkeypatch.setattr(mod_cuentas, "ClientSession", _sesion_iserror())
-    monkeypatch.setattr(mod_cuentas, "resolver_nombre_tool", _resolver_fake)
 
-    cliente = mod_cuentas.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = _cliente_con_nombre(mod_cuentas, "consultar_movimientos_cuenta_tool")
     salida = cliente.invocar("consultar_movimientos_cuenta_tool", {"jwt_usuario": "jwt"})
 
     assert salida == {"resultado": "error_origen"}
@@ -78,9 +79,8 @@ def test_movimientos_cuenta_iserror_se_mapea_a_error_origen(monkeypatch):
 def test_tarjetas_iserror_se_mapea_a_error_origen(monkeypatch):
     monkeypatch.setattr(mod_tarjetas, "streamable_http_client", lambda *a, **k: _TransporteCM())
     monkeypatch.setattr(mod_tarjetas, "ClientSession", _sesion_iserror())
-    monkeypatch.setattr(mod_tarjetas, "resolver_nombre_tool", _resolver_fake)
 
-    cliente = mod_tarjetas.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = _cliente_con_nombre(mod_tarjetas, "consultar_tarjetas_tool")
     salida = cliente.invocar("consultar_tarjetas_tool", {"jwt_usuario": "jwt"})
 
     assert salida == {"resultado": "error_origen"}

@@ -63,13 +63,8 @@ def _capturar_headers(monkeypatch, mod, hacer_llamada):
 
     monkeypatch.setattr(mod, "streamable_http_client", fake_transport)
     monkeypatch.setattr(mod, "ClientSession", _SesionFake)
-    monkeypatch.setattr(mod, "resolver_nombre_tool", _resolver_fake)
     hacer_llamada()
     return capturado["headers"]
-
-
-async def _resolver_fake(session, nombre_base):
-    return nombre_base
 
 
 def test_cuentas_envia_x_conversation_id_y_no_el_sub(monkeypatch):

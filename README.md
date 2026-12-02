@@ -50,7 +50,7 @@ Ver [`specs/012-descripciones-tools-mcp`](specs/012-descripciones-tools-mcp/spec
 ```mermaid
 flowchart LR
     subgraph zona_llm["Zona del LLM (solo ve resúmenes)"]
-        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta"]
+        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta ·<br/>preparar_reclamo · presentar_reclamo · consultar_reclamos"]
     end
 
     subgraph frontera["Frontera de confianza / egress único"]
@@ -60,6 +60,7 @@ flowchart LR
     subgraph red_interna["Red interna (sin puerto de host)"]
         mcp_c["MCP de Cuentas<br/>src/mcp_cuentas"]
         mcp_t["MCP de Tarjetas<br/>src/mcp_tarjetas"]
+        mcp_r["MCP de Reclamos<br/>src/mcp_reclamos<br/>(escritura: dos pasos + token)"]
         core["Core bancario<br/>(pertenencia por JWT del usuario)"]
     end
 
@@ -222,7 +223,7 @@ el mismo `McpGatewayHttp` (un único cliente sirve todos los targets a través d
 ```bash
 # Terminal 1 — un MCP por HTTP (escucha en :8000/mcp); el de cuentas o el de tarjetas:
 MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
-#   (o: .venv/bin/python -m src.mcp_tarjetas.server)
+#   (o: .venv/bin/python -m src.mcp_tarjetas.server  |  .venv/bin/python -m src.mcp_reclamos.server)
 # Terminal 2 — agente apuntando directo al MCP (el MCP no exige credencial; la frontera se omite):
 set -a; source .env; set +a
 MANUBANK_MCP_GATEWAY_URL=http://localhost:8000 \
