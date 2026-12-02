@@ -6,8 +6,9 @@ Verifica:
   - `id_ref` propio (emitido en la misma conversación) ⇒ ok, solo ese producto;
   - producto propio sin actividad ⇒ sin_movimientos (≠ no_pertenece);
   - `id_ref` que no resuelve (inventado) ⇒ no_pertenece sin datos (indistinguible, anti-enumeración);
-  - sin selector ⇒ comportamiento previo (todos los productos propios);
-  - el intento no_pertenece se audita SIN el `id_ref` ni PII (INV-M7).
+  - [015] sin selector (ausente/vacío) ⇒ no_pertenece indistinguible, SIN tocar el core (el camino
+    "todos los productos" de `005`/`007`/`009` queda retirado);
+  - el intento no_pertenece se audita SIN el `id_ref` ni PII (INV-M9).
 """
 
 from __future__ import annotations
@@ -84,10 +85,20 @@ def test_cuenta_propia_sin_actividad_es_sin_movimientos(core_demo_movimientos_cu
     assert r.movimientos == []
 
 
-def test_cuenta_sin_selector_mantiene_comportamiento_previo(core_demo_movimientos_cuenta):
+def test_cuenta_sin_selector_es_no_pertenece(core_demo_movimientos_cuenta):
+    # [015] Sin id_ref ya NO significa "todos": ausente ⇒ no_pertenece sin tocar el core.
     r = _mov_cuenta(core_demo_movimientos_cuenta, _tok())  # sin id_ref
-    assert r.resultado == "ok"
-    assert all(m.numero_cuenta == CUENTA_PROPIA for m in r.movimientos)
+    assert r.resultado == "no_pertenece"
+    assert r.movimientos == []
+
+
+def test_cuenta_ausente_vacio_e_inexistente_son_indistinguibles(core_demo_movimientos_cuenta):
+    # [015] ausente, vacío e inexistente ⇒ mismo no_pertenece, sin datos (anti-enumeración, SC-003).
+    ausente = _mov_cuenta(core_demo_movimientos_cuenta, _tok())
+    vacio = _mov_cuenta(core_demo_movimientos_cuenta, _tok(), id_ref="")
+    inexistente = _mov_cuenta(core_demo_movimientos_cuenta, _tok(), id_ref=ID_REF_INVENTADO)
+    assert ausente.resultado == vacio.resultado == inexistente.resultado == "no_pertenece"
+    assert ausente.movimientos == vacio.movimientos == inexistente.movimientos == []
 
 
 def test_cuenta_idref_no_resoluble_es_no_pertenece(core_demo_movimientos_cuenta):

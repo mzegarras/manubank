@@ -107,6 +107,18 @@ def consultar_cuentas_tool(
 @mcp.tool()
 def consultar_movimientos_cuenta_tool(
     jwt_usuario: str,
+    id_ref: Annotated[
+        str,
+        Field(
+            description=(
+                "Referencia de la cuenta a consultar: el `id_ref` que devolvió una consulta previa de "
+                "cuentas (p. ej. 'acct_...'). OBLIGATORIO: no se consultan movimientos sin señalar una "
+                "cuenta concreta que ya listaste. Para preguntas sobre varias cuentas (p. ej. "
+                "duplicados o un resumen), consulta cada cuenta por separado con su `id_ref`. No "
+                "inventes ni construyas referencias: usa tal cual el `id_ref` que recibiste."
+            )
+        ),
+    ],
     anio: Annotated[
         int | None,
         Field(description="Año del periodo (p. ej. 2026). Si se indica, indica también 'mes'."),
@@ -121,17 +133,6 @@ def consultar_movimientos_cuenta_tool(
         str | None,
         Field(description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'."),
     ] = None,
-    id_ref: Annotated[
-        str | None,
-        Field(
-            description=(
-                "Referencia de la cuenta a consultar: el `id_ref` que devolvió una consulta previa de "
-                "cuentas (p. ej. 'acct_...'). Indícalo SOLO si el cliente se refiere a una cuenta "
-                "concreta que ya listaste; si no, omítelo para ver todas sus cuentas. No inventes ni "
-                "construyas referencias: usa tal cual el `id_ref` que recibiste."
-            )
-        ),
-    ] = None,
     desde: Annotated[
         int,
         Field(
@@ -144,10 +145,12 @@ def consultar_movimientos_cuenta_tool(
         ),
     ] = 0,
 ) -> dict:
-    """Consulta los movimientos de las cuentas del cliente autenticado en un mes. Por defecto el mes
-    actual; para un mes previo indica 'anio' (p. ej. 2026) y 'mes' (1-12) juntos; no consultes meses
-    futuros. Úsala para movimientos/consumos/actividad de cuenta; para tarjetas usa la herramienta de
-    movimientos de tarjeta.
+    """Consulta los movimientos de UNA cuenta del cliente autenticado en un mes. Requiere el `id_ref`
+    de la cuenta (de una consulta previa de cuentas); no devuelve todas las cuentas a la vez. Para
+    preguntas sobre varias cuentas (duplicados, resumen de gastos), consúltalas una a una con su
+    `id_ref`. Por defecto el mes actual; para un mes previo indica 'anio' (p. ej. 2026) y 'mes' (1-12)
+    juntos; no consultes meses futuros. Úsala para movimientos/consumos/actividad de cuenta; para
+    tarjetas usa la herramienta de movimientos de tarjeta.
 
     Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por movimiento, `id_movimiento`
     (referencia no sensible del movimiento; úsala si el cliente quiere reclamar ese movimiento), fecha,

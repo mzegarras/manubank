@@ -16,12 +16,14 @@ from decimal import Decimal
 
 import pytest
 
+from src.agent.tools.consultar_cuentas import construir_tool as construir_cuentas
 from src.agent.tools.consultar_movimientos_cuenta import (
     construir_tool as construir_tool_cuenta,
 )
 from src.agent.tools.consultar_movimientos_tarjeta import (
     construir_tool as construir_tool_tarjeta,
 )
+from src.agent.tools.consultar_tarjetas import construir_tool as construir_tarjetas
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake
 from src.mcp_cuentas.models import Cuenta, EstadoCuenta, MovimientoCuenta, TipoCuenta
 from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake
@@ -31,6 +33,17 @@ from tests.conftest import McpClientFake, McpTarjetasClientFake, emitir_jwt
 AHORROS = "0011-2233-4455-1234"
 AJENA_CUENTA = "0022-2233-4455-5555"
 CREDITO = "4111-1111-1111-1234"
+
+
+class _ToolConRef:
+    """[015] Envuelve una tool de movimientos inyectando el `id_ref` (obligatorio) de un producto ya
+    listado; un test puede sobreescribirlo pasando su propio `id_ref` en los argumentos."""
+
+    def __init__(self, tool, id_ref):
+        self._tool, self._id_ref = tool, id_ref
+
+    def invoke(self, args):
+        return self._tool.invoke({"id_ref": self._id_ref, **args})
 
 
 def _movs_cuenta(numero: str, anio: int, mes: int, n: int) -> list[MovimientoCuenta]:
@@ -91,7 +104,10 @@ def tool_cuenta() -> object:
             "cli-003": _movs_cuenta(AJENA_CUENTA, 2026, 11, 2),
         },
     )
-    return construir_tool_cuenta(McpClientFake(core), jwt_usuario=emitir_jwt("cli-001"))
+    cliente = McpClientFake(core)
+    jwt = emitir_jwt("cli-001")
+    id_ref = construir_cuentas(cliente, jwt_usuario=jwt).invoke({})["datos"]["cuentas"][0]["id_ref"]
+    return _ToolConRef(construir_tool_cuenta(cliente, jwt_usuario=jwt), id_ref)
 
 
 @pytest.fixture
@@ -112,7 +128,12 @@ def tool_tarjeta() -> object:
         },
         movimientos_por_sub={"cli-001": _movs_tarjeta(CREDITO, 2026, 11, 12)},
     )
-    return construir_tool_tarjeta(McpTarjetasClientFake(core), jwt_usuario=emitir_jwt("cli-001"))
+    cliente = McpTarjetasClientFake(core)
+    jwt = emitir_jwt("cli-001")
+    id_ref = construir_tarjetas(cliente, jwt_usuario=jwt).invoke({})["datos"]["tarjetas"][0][
+        "id_ref"
+    ]
+    return _ToolConRef(construir_tool_tarjeta(cliente, jwt_usuario=jwt), id_ref)
 
 
 # ---------- US1: 10 más recientes + hay_mas ----------

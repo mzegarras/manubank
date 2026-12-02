@@ -4,17 +4,21 @@ Espejo del handler de movimientos de cuenta. Orden según contracts/mcp.movimien
 contracts/mcp.movimientos-pertenencia.md:
   1. validar JWT (contexto de seguridad)
   2. resolver el periodo (por defecto el mes de `ahora`) y validarlo (1..12, no futuro)
-  3. [009] si se indicó `id_ref`: RESOLVERLO contra el vault (en el MCP, Principio X) → número real,
-     y validar PERTENENCIA aguas arriba (tarjetas del sub con el JWT); no resoluble/ajena ⇒
-     no_pertenece (indistinguible); caída del vault ⇒ error_origen
-  4. consultar el core CON el JWT del usuario (solo movimientos del sub; si hay `id_ref`, acotado)
+  3. [015] EXIGIR `id_ref` (obligatorio): ausente/vacío ⇒ no_pertenece indistinguible, sin tocar el core
+  3b. [009] RESOLVER el `id_ref` contra el vault (en el MCP, Principio X) → número real, y validar
+     PERTENENCIA aguas arriba (tarjetas del sub con el JWT); no resoluble/ajena ⇒ no_pertenece
+     (indistinguible); caída del vault ⇒ error_origen
+  4. consultar el core CON el JWT del usuario, acotado al número resuelto (nunca `numero=None`)
   5. construir ResumenMovimientoTarjeta[] EN CLARO (SEC-004)
   6. auditar (sin PII; operacion, num_items, periodo=YYYY-MM)
   7. devolver resultado
 
 Resultado ∈ {ok, sin_movimientos, no_pertenece, no_autenticado, error_origen, periodo_invalido}.
 
-[005] `numero` es un SELECTOR, nunca identidad ni prueba de propiedad: la pertenencia se decide por
+[015] `id_ref` es OBLIGATORIO: no existe consulta de movimientos sin selector (supersede la opcionalidad
+de `009` y el camino "todos los productos" de `005`/`007`). Un `id_ref` ausente/vacío se trata como una
+referencia que no resuelve ⇒ `no_pertenece` indistinguible (anti-enumeración, Principio III).
+[005] `id_ref` es un SELECTOR, nunca identidad ni prueba de propiedad: la pertenencia se decide por
 membresía en las tarjetas del `sub` (Principio III / INV-MP1), no por el número recibido.
 
 ⚠️ SEC-004 (ver WARNING.MD): la referencia de la tarjeta (PAN) y la glosa viajan EN CLARO. La
@@ -90,7 +94,7 @@ def consultar_movimientos_tarjeta(
     jwt_secret: str | None,
     jwt_algoritmo: str,
     ahora: datetime,
-    id_ref: str | None = None,
+    id_ref: str,
     desde: int = 0,
 ) -> RespuestaConsulta:
     timestamp = ahora.isoformat()
@@ -120,65 +124,75 @@ def consultar_movimientos_tarjeta(
         )
         return RespuestaConsulta(resultado="periodo_invalido")
 
-    # 3. [009] Si se indicó un id_ref, RESOLVERLO en el MCP contra el vault (Principio X) y luego
-    #    validar PERTENENCIA aguas arriba con el número resuelto. No resoluble ⇒ no_pertenece
-    #    indistinguible (INV-M3); caída del vault ⇒ error_origen (INV-M4). El número es interno.
-    numero: str | None = None
-    if id_ref:
-        try:
-            numero = tokenizador.resolver(
-                jwt_usuario=jwt_usuario, tipo="tarjeta", id_refs=[id_ref]
-            )[0]
-        except ReferenciaNoValida:
-            # No se filtra el id_ref en el log (INV-M7): solo resultado/num_items/periodo.
-            auditoria.registrar(
-                contexto=contexto,
-                operacion="consultar_movimientos_tarjeta",
-                resultado="no_pertenece",
-                num_items=0,
-                timestamp=timestamp,
-                periodo=periodo.etiqueta(),
-            )
-            return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
-        except TokenizacionNoDisponible:
-            auditoria.registrar(
-                contexto=contexto,
-                operacion="consultar_movimientos_tarjeta",
-                resultado="error_origen",
-                num_items=0,
-                timestamp=timestamp,
-                periodo=periodo.etiqueta(),
-            )
-            return RespuestaConsulta(resultado="error_origen", periodo=periodo)
+    # 3. [015] El `id_ref` es OBLIGATORIO: sin selector no hay consulta de movimientos (supersede el
+    #    camino "todos" de 005/007/009). Ausente/vacío ⇒ no_pertenece indistinguible, SIN tocar el core
+    #    (anti-enumeración; mismo resultado que un id_ref no resoluble, INV-M2).
+    if not id_ref:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion="consultar_movimientos_tarjeta",
+            resultado="no_pertenece",
+            num_items=0,
+            timestamp=timestamp,
+            periodo=periodo.etiqueta(),
+        )
+        return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
 
-        # 3b. Pertenencia defensiva (INV-M5): el número resuelto debe estar entre las tarjetas del sub.
-        try:
-            tarjetas = core.tarjetas_del_usuario(jwt_usuario=jwt_usuario)  # type: ignore[arg-type]
-        except CoreNoDisponible:
-            auditoria.registrar(
-                contexto=contexto,
-                operacion="consultar_movimientos_tarjeta",
-                resultado="error_origen",
-                num_items=0,
-                timestamp=timestamp,
-                periodo=periodo.etiqueta(),
-            )
-            return RespuestaConsulta(resultado="error_origen", periodo=periodo)
+    # 3b. [009] RESOLVER el id_ref en el MCP contra el vault (Principio X) → número real (uso interno),
+    #    y validar PERTENENCIA aguas arriba. No resoluble (inexistente/ajeno/otro tipo/expirado) ⇒
+    #    no_pertenece indistinguible (INV-M5); caída del vault ⇒ error_origen (INV-M6).
+    try:
+        numero = tokenizador.resolver(jwt_usuario=jwt_usuario, tipo="tarjeta", id_refs=[id_ref])[0]
+    except ReferenciaNoValida:
+        # No se filtra el id_ref en el log (INV-M9): solo resultado/num_items/periodo.
+        auditoria.registrar(
+            contexto=contexto,
+            operacion="consultar_movimientos_tarjeta",
+            resultado="no_pertenece",
+            num_items=0,
+            timestamp=timestamp,
+            periodo=periodo.etiqueta(),
+        )
+        return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+    except TokenizacionNoDisponible:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion="consultar_movimientos_tarjeta",
+            resultado="error_origen",
+            num_items=0,
+            timestamp=timestamp,
+            periodo=periodo.etiqueta(),
+        )
+        return RespuestaConsulta(resultado="error_origen", periodo=periodo)
 
-        propias = {normalizar_numero(t.numero_tarjeta) for t in tarjetas}
-        if normalizar_numero(numero) not in propias:
-            auditoria.registrar(
-                contexto=contexto,
-                operacion="consultar_movimientos_tarjeta",
-                resultado="no_pertenece",
-                num_items=0,
-                timestamp=timestamp,
-                periodo=periodo.etiqueta(),
-            )
-            return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+    # 3c. Pertenencia defensiva (INV-M7): el número resuelto debe estar entre las tarjetas del sub.
+    try:
+        tarjetas = core.tarjetas_del_usuario(jwt_usuario=jwt_usuario)  # type: ignore[arg-type]
+    except CoreNoDisponible:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion="consultar_movimientos_tarjeta",
+            resultado="error_origen",
+            num_items=0,
+            timestamp=timestamp,
+            periodo=periodo.etiqueta(),
+        )
+        return RespuestaConsulta(resultado="error_origen", periodo=periodo)
 
-    # 4. Consultar el core con el JWT del usuario (pertenencia aguas arriba, INV-MMV2); si hay
-    #    `numero`, acotado a esa tarjeta ya validada como propia.
+    propias = {normalizar_numero(t.numero_tarjeta) for t in tarjetas}
+    if normalizar_numero(numero) not in propias:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion="consultar_movimientos_tarjeta",
+            resultado="no_pertenece",
+            num_items=0,
+            timestamp=timestamp,
+            periodo=periodo.etiqueta(),
+        )
+        return RespuestaConsulta(resultado="no_pertenece", periodo=periodo)
+
+    # 4. Consultar el core con el JWT del usuario (pertenencia aguas arriba, INV-MMV2), acotado al
+    #    número resuelto ya validado como propio.
     try:
         movimientos = core.movimientos_de_tarjeta(
             jwt_usuario=jwt_usuario,  # type: ignore[arg-type]

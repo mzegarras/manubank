@@ -11,17 +11,20 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
 - **Consulta de movimientos** (`consultar_movimientos_cuenta` / `consultar_movimientos_tarjeta` →
   MCP de Cuentas / Tarjetas): por movimiento, fecha, hora, glosa, moneda, **importe** (cargo/abono
   con signo) y **saldo** resultante; por defecto el **mes actual**, con opción a meses previos.
-  Se puede acotar a un producto concreto mediante un **selector opcional**: el MCP valida la
-  **pertenencia** aguas arriba con el JWT y, si el producto es ajeno o inexistente, responde
-  `no_pertenece` de forma **indistinguible** (anti-enumeración). El selector ya **no es el número
-  en claro**, sino el **`id_ref` opaco** devuelto por una consulta previa de cuentas/tarjetas, que
-  el MCP resuelve contra el vault (nunca el agente). Los resultados se **ordenan por recencia** y se
-  muestran los **10 más recientes**, con opción a **ver el resto** (continuación por `desde`); si no
-  se indica el mes, el agente **confirma** el periodo asumido.
+  Cada consulta se acota a **un producto concreto**, indicado con un selector **obligatorio**
+  (`[015]`): el **`id_ref` opaco** devuelto por una consulta previa de cuentas/tarjetas, que el MCP
+  resuelve contra el vault (nunca el agente) y valida la **pertenencia** aguas arriba con el JWT; si
+  el producto es ajeno, inexistente o el selector no se indica, responde `no_pertenece` de forma
+  **indistinguible** (anti-enumeración). **No** existe consulta agregada "todos los productos":
+  preguntas transversales (p. ej. **cargos duplicados** en cuentas y tarjetas) se resuelven
+  **producto a producto** (una consulta por `id_ref`). Los resultados se **ordenan por recencia** y
+  se muestran los **10 más recientes** por producto, con opción a **ver el resto** (continuación por
+  `desde`); si no se indica el mes, el agente **confirma** el periodo asumido.
   Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md),
   [`005-movimientos-pertenencia`](specs/005-movimientos-pertenencia/spec.md),
-  [`007-movimientos-paginacion`](specs/007-movimientos-paginacion/spec.md) y
-  [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md).
+  [`007-movimientos-paginacion`](specs/007-movimientos-paginacion/spec.md),
+  [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md) y
+  [`015-movimientos-idref-obligatorio`](specs/015-movimientos-idref-obligatorio/spec.md).
 - **Tokenización de PII** (servicio interno `src/tokenizacion/`): las consultas de cuentas y tarjetas
   ya **no** devuelven el número en claro, sino una **referencia opaca** (`id_ref`) + el número
   **enmascarado** (`masked`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
@@ -256,12 +259,13 @@ y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.e
 `MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
 **stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
-Se espera **199 passed, 12 skipped, 1 xfailed**.
+Se espera **250 passed, 14 skipped, 2 xfailed**.
 
-- Los **12 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
-  agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia).
-- El **1 xfailed** es intencional: la prueba objetivo de **SEC-004** (movimientos en claro) seguirá
-  fallando hasta integrar la tokenización en movimientos.
+- Los **14 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
+  agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia). Incluyen la
+  eval `[015]` de **cargos duplicados** (el agente consulta movimientos por producto con su `id_ref`).
+- Los **2 xfailed** son intencionales: las pruebas objetivo de **SEC-004** (movimientos en claro) y
+  **SEC-008** (descripción de reclamo en claro) seguirán fallando hasta tokenizar/sanear esas salidas.
 - **SEC-001** (cuentas) y **SEC-003** (tarjetas) quedaron **cerradas** por `008`: sus pruebas
   objetivo (`tests/integration/test_sec00{1,3}_datos_en_claro.py`) ahora afirman la **no exposición**
   y pasan.
