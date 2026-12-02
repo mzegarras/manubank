@@ -86,6 +86,15 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   referencia no resoluble ⇒ `no_pertenece` **indistinguible**, sin tocar el core (anti-enumeración, sin
   estados nuevos). **Mitiga parcialmente** SEC-004 (menos referencias/glosas en claro por respuesta), sin
   cerrarla. `[015]`
+- **Saneo determinista de la glosa de movimientos** — la glosa (texto libre del origen, dato no confiable
+  TM9, Principio VI) se **neutraliza en el borde del MCP** (Principio VII), nunca en el modelo ni el system
+  prompt: helper transversal `shared/saneo.py` (`sanear_glosa`) aplicado en ambos `desde_movimiento`
+  (cuenta/tarjeta). Pipeline fijo: colapso de whitespace → allowlist de caracteres (preserva español) →
+  **redacción de identificadores embebidos** (corridas de ≥8 dígitos → `***`+últimos 4, coherente con el
+  guardrail de `[010]`) → recorte a 140 → vacío⇒`""`. Es puro/determinista (testeable). El `id_movimiento`
+  se sigue derivando del contenido **crudo** (no del saneado) para no romper el selector de reclamos `[013]`.
+  **Mitiga parcialmente** SEC-004 (inyección estructural + PII embebida), **no la cierra** (el número de
+  producto del movimiento sigue en claro y el nombre de comercio es inherente). `[016]`
 - **Paginación y confirmación de periodo en movimientos** — los movimientos de un periodo se
   **ordenan por recencia** (fecha/hora desc, orden estable) y se **recortan a los 10 más recientes
   en el MCP** (helper transversal `shared/paginacion.py`: `TAMANO_PAGINA`, `paginar()`), nunca en el

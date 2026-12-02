@@ -19,12 +19,17 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   preguntas transversales (p. ej. **cargos duplicados** en cuentas y tarjetas) se resuelven
   **producto a producto** (una consulta por `id_ref`). Los resultados se **ordenan por recencia** y
   se muestran los **10 más recientes** por producto, con opción a **ver el resto** (continuación por
-  `desde`); si no se indica el mes, el agente **confirma** el periodo asumido.
+  `desde`); si no se indica el mes, el agente **confirma** el periodo asumido. La **glosa** de cada
+  movimiento se **sanea de forma determinista en el MCP** antes de llegar al LLM (`[016]`): se
+  neutralizan los vehículos de inyección (dato no confiable, TM9) y se redactan los identificadores
+  embebidos (p. ej. un número de cuenta dentro del texto → `***4444`); el nombre de comercio se
+  conserva legible.
   Ver [`specs/004-consulta-movimientos`](specs/004-consulta-movimientos/spec.md),
   [`005-movimientos-pertenencia`](specs/005-movimientos-pertenencia/spec.md),
   [`007-movimientos-paginacion`](specs/007-movimientos-paginacion/spec.md),
-  [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md) y
-  [`015-movimientos-idref-obligatorio`](specs/015-movimientos-idref-obligatorio/spec.md).
+  [`009-movimientos-idref`](specs/009-movimientos-idref/spec.md),
+  [`015-movimientos-idref-obligatorio`](specs/015-movimientos-idref-obligatorio/spec.md) y
+  [`016-saneo-glosa`](specs/016-saneo-glosa/spec.md).
 - **Tokenización de PII** (servicio interno `src/tokenizacion/`): las consultas de cuentas y tarjetas
   ya **no** devuelven el número en claro, sino una **referencia opaca** (`id_ref`) + el número
   **enmascarado** (`masked`, p. ej. `*** 1234`). El servicio es interno —nunca se publica en el
@@ -101,8 +106,10 @@ flowchart LR
 > - **SEC-004**: la **salida** de movimientos viaja **en claro** (referencia de producto y **glosa**);
 >   la glosa es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca
 >   como orden. `009` tokenizó el **selector de entrada** (ahora `id_ref`, cerrando el gap temporal
->   que había dejado `008`), pero la **salida** sigue en claro: la brecha permanece **abierta** hasta
->   tokenizar la salida de movimientos y **sanear la glosa**.
+>   que había dejado `008`) y `016` **sanea la glosa** (neutraliza la inyección estructural/TM9 y
+>   redacta identificadores embebidos), pero la brecha permanece **abierta**: el **número de producto**
+>   del movimiento sigue en claro y el nombre de comercio es inherente a la glosa. Pendiente: tokenizar
+>   la salida de movimientos.
 > - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
 >   (se apoya en la red privada `manubank-vault`; análoga a SEC-002).
 > - **SEC-006** (`[011]`): la **UI de Jaeger** se publica al host **sin autenticación** (solo prueba);
@@ -259,7 +266,7 @@ y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.e
 `MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
 **stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
-Se espera **250 passed, 14 skipped, 2 xfailed**.
+Se espera **267 passed, 14 skipped, 2 xfailed**.
 
 - Los **14 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia). Incluyen la
