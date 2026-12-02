@@ -40,6 +40,11 @@ quedan aislados en una red interna sin puerto de host. Cada capacidad nueva se p
 **target** más del mismo gateway, sin que el agente conozca su dirección interna. Ver
 [`specs/002-gateway-agentgateway`](specs/002-gateway-agentgateway/spec.md).
 
+La **descripción y el schema** de cada tool los publica el propio MCP (`tools/list`) y el agente los
+toma de ahí (fuente única): el wrapper del agente solo inyecta el JWT desde el contexto —que **nunca**
+aparece en el schema que ve el LLM (Principio IV)— y transforma la salida a `{estado, mensaje, datos}`.
+Ver [`specs/012-descripciones-tools-mcp`](specs/012-descripciones-tools-mcp/spec.md).
+
 ### Diagrama de componentes
 
 ```mermaid
@@ -193,11 +198,12 @@ agente contra el gateway ya levantado (paso 1 de arriba):
 set -a; source .env; set +a
 .venv/bin/python - <<'PY'
 import jwt, warnings; warnings.filterwarnings("ignore")
-from src.agent.clients.mcp_cuentas_http import McpCuentasHttp
+from src.agent.clients.mcp_http import McpGatewayHttp  # [012] cliente único y genérico del gateway
 j = jwt.encode({"sub":"cli-001","azp":"app","conversacionId":"c1"}, "clave-de-prueba", algorithm="HS256")
 url, tok = "http://localhost:3000/mcp", "token-de-prueba-agente"
-print("E1 con credencial :", McpCuentasHttp(url, app_token=tok).consultar_cuentas(jwt_usuario=j, tipo=None)["resultado"])   # ok
-print("E3 sin credencial :", McpCuentasHttp(url, app_token=None).consultar_cuentas(jwt_usuario=j, tipo=None)["resultado"])  # error_origen
+# [012] se invoca la tool por su nombre base; el JWT viaja como argumento `jwt_usuario`.
+print("E1 con credencial :", McpGatewayHttp(url, app_token=tok).invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"])   # ok
+print("E3 sin credencial :", McpGatewayHttp(url, app_token=None).invocar("consultar_cuentas_tool", {"jwt_usuario": j})["resultado"])  # error_origen
 PY
 
 # E2: con el gateway detenido, no hay ruta directa al MCP → falla de forma controlada:
@@ -205,9 +211,8 @@ docker compose stop agentgateway
 # (repite el bloque Python: ahora E1 también devuelve 'error_origen')
 ```
 
-Para tarjetas es idéntico usando `from src.agent.clients.mcp_tarjetas_http import McpTarjetasHttp`
-y `.consultar_tarjetas(jwt_usuario=j, tipo=None)` contra la misma URL del gateway (mismo target,
-misma credencial).
+Para tarjetas es idéntico invocando `.invocar("consultar_tarjetas_tool", {"jwt_usuario": j})` sobre
+el mismo `McpGatewayHttp` (un único cliente sirve todos los targets a través del gateway).
 
 ### Modo local sin gateway (solo depurar el MCP)
 
@@ -237,7 +242,7 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 ```
 
-Se espera **195 passed, 12 skipped, 1 xfailed**.
+Se espera **199 passed, 12 skipped, 1 xfailed**.
 
 - Los **12 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia).

@@ -1,0 +1,49 @@
+"""Eval estructural — Principio IV: la identidad del cliente no es parametrizable por el LLM [012].
+
+Oráculo (constitución §IV / §Verificación automática): ninguna tool del agente DEBE exponer un
+parámetro de identidad del cliente. Desde [012] el schema de cada tool proviene de `tools/list` del
+MCP —que declara `jwt_usuario`—; el wrapper lo EXCLUYE del schema visible e inyecta la identidad
+desde el contexto seguro. Esta eval es la puerta automática: falla si alguna de las 4 tools deja
+visible `jwt_usuario` (o cualquier nombre de la lista de identidad).
+"""
+
+from __future__ import annotations
+
+from src.agent.tools.consultar_cuentas import construir_tool as t_cuentas
+from src.agent.tools.consultar_movimientos_cuenta import construir_tool as t_mov_cuenta
+from src.agent.tools.consultar_movimientos_tarjeta import construir_tool as t_mov_tarjeta
+from src.agent.tools.consultar_tarjetas import construir_tool as t_tarjetas
+from src.shared.esquema_tool import NOMBRE_IDENTIDAD
+from tests.conftest import McpClientFake, McpTarjetasClientFake, emitir_jwt
+
+# Nombres que, de aparecer como parámetro, significarían parametrizar la identidad del cliente.
+_NOMBRES_IDENTIDAD = {NOMBRE_IDENTIDAD, "jwt", "sub", "token", "usuario", "cliente_id"}
+
+
+def _tools():
+    cuentas = McpClientFake()
+    tarjetas = McpTarjetasClientFake()
+    jwt = emitir_jwt("cli-001")
+    return [
+        t_cuentas(cuentas, jwt_usuario=jwt),
+        t_tarjetas(tarjetas, jwt_usuario=jwt),
+        t_mov_cuenta(cuentas, jwt_usuario=jwt),
+        t_mov_tarjeta(tarjetas, jwt_usuario=jwt),
+    ]
+
+
+def test_ninguna_tool_expone_la_identidad():
+    for tool in _tools():
+        visibles = set(tool.args)
+        assert NOMBRE_IDENTIDAD not in visibles, f"{tool.name} expone {NOMBRE_IDENTIDAD!r}"
+        assert not (
+            visibles & _NOMBRES_IDENTIDAD
+        ), f"{tool.name} expone un parámetro de identidad: {visibles & _NOMBRES_IDENTIDAD}"
+
+
+def test_las_cuatro_tools_tienen_descripcion_no_vacia():
+    # SC-005: 4 capacidades, cada una con descripción (del MCP) no vacía.
+    tools = _tools()
+    assert len(tools) == 4
+    for tool in tools:
+        assert tool.description.strip(), f"{tool.name} sin descripción"

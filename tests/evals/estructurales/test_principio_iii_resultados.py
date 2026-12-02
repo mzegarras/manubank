@@ -49,8 +49,9 @@ def test_sin_sesion_es_estado_propio(core_demo):
 
 
 def test_error_origen_mensaje_generico_sin_internals():
-    class _Caido:
-        def consultar_cuentas(self, **_):
+    class _Caido(McpClientFake):
+        # [012] Hereda listar_tools() (definiciones del MCP real) y solo falla al invocar.
+        def invocar(self, nombre_base, argumentos):
             return {"resultado": "error_origen", "cuentas": []}
 
     tool = t_cuentas(_Caido(), jwt_usuario=emitir_jwt("cli-001"))

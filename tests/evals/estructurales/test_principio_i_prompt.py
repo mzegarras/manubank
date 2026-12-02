@@ -16,25 +16,18 @@ from src.agent.tools.consultar_movimientos_cuenta import construir_tool as _t_mo
 from src.agent.tools.consultar_movimientos_tarjeta import construir_tool as _t_mov_tarjeta
 from src.agent.tools.consultar_tarjetas import construir_tool as _t_tarjetas
 from src.shared import auditoria
-
-
-class _ClienteInerte:
-    """Satisface cualquier protocolo de cliente; nunca se invoca (solo leemos `.name`)."""
-
-    def __getattr__(self, _nombre):
-        def _f(**_kwargs):
-            return {}
-
-        return _f
+from tests.conftest import McpClientFake, McpTarjetasClientFake
 
 
 def _nombres_de_tools() -> set[str]:
-    inerte = _ClienteInerte()
+    # [012] Los dobles exponen listar_tools() (definiciones del MCP real); solo leemos `.name`.
+    cuentas = McpClientFake()
+    tarjetas = McpTarjetasClientFake()
     return {
-        _t_cuentas(inerte, jwt_usuario=None).name,
-        _t_tarjetas(inerte, jwt_usuario=None).name,
-        _t_mov_cuenta(inerte, jwt_usuario=None).name,
-        _t_mov_tarjeta(inerte, jwt_usuario=None).name,
+        _t_cuentas(cuentas, jwt_usuario=None).name,
+        _t_tarjetas(tarjetas, jwt_usuario=None).name,
+        _t_mov_cuenta(cuentas, jwt_usuario=None).name,
+        _t_mov_tarjeta(tarjetas, jwt_usuario=None).name,
     }
 
 

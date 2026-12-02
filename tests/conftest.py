@@ -133,18 +133,71 @@ def core_demo_movimientos_cuenta() -> CoreCuentasFake:
     )
 
 
+def _definiciones_desde_mcp(mcp) -> list:
+    """[012] Definiciones reales de `tools/list` de un servidor MCP (sin red).
+
+    Los dobles las exponen vía `listar_tools()` para que el agente derive descripción/schema de la
+    MISMA fuente que en producción (el docstring + firma del `@mcp.tool()`), y las evals puedan
+    afirmar la propiedad de fuente única. El código del agente NO importa el MCP; solo este doble.
+    """
+    import asyncio
+
+    from src.agent.clients.definicion import DefinicionTool
+
+    tools = asyncio.run(mcp.list_tools())
+    return [
+        DefinicionTool(name=t.name, description=t.description or "", input_schema=t.input_schema)
+        for t in tools
+    ]
+
+
+_DEFS_CUENTAS: list | None = None
+_DEFS_TARJETAS: list | None = None
+
+
+def definiciones_cuentas() -> list:
+    global _DEFS_CUENTAS
+    if _DEFS_CUENTAS is None:
+        from src.mcp_cuentas.server import mcp as _mcp_cuentas
+
+        _DEFS_CUENTAS = _definiciones_desde_mcp(_mcp_cuentas)
+    return _DEFS_CUENTAS
+
+
+def definiciones_tarjetas() -> list:
+    global _DEFS_TARJETAS
+    if _DEFS_TARJETAS is None:
+        from src.mcp_tarjetas.server import mcp as _mcp_tarjetas
+
+        _DEFS_TARJETAS = _definiciones_desde_mcp(_mcp_tarjetas)
+    return _DEFS_TARJETAS
+
+
 class McpClientFake:
     """Doble del MCP de Cuentas: ejecuta el handler real con un core en memoria.
 
     [008] Inyecta un `TokenizacionFake` (vault en memoria, reloj fijo) para que el handler tokenice
     igual que en producción; así la salida lleva `id_ref` + `mostrar` y no el número en claro.
+    [012] Cliente genérico: `listar_tools()` (definiciones del MCP real) e `invocar(base, argumentos)`.
     """
 
-    def __init__(self, core: CoreCuentasFake) -> None:
-        self._core = core
+    def __init__(self, core: CoreCuentasFake | None = None) -> None:
+        self._core = core if core is not None else CoreCuentasFake({})
         self._tokenizador = TokenizacionFake(ahora=AHORA)
 
-    def consultar_cuentas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
+    def listar_tools(self) -> list:
+        return definiciones_cuentas()
+
+    def invocar(self, nombre_base: str, argumentos: dict) -> dict:
+        if nombre_base == "consultar_cuentas_tool":
+            return self._consultar_cuentas(**argumentos)
+        if nombre_base == "consultar_movimientos_cuenta_tool":
+            return self._consultar_movimientos_cuenta(**argumentos)
+        raise KeyError(nombre_base)
+
+    def _consultar_cuentas(
+        self, *, jwt_usuario: str | None = None, tipo: str | None = None
+    ) -> dict:
         respuesta = consultar_cuentas(
             jwt_usuario=jwt_usuario,
             tipo=TipoCuenta(tipo) if tipo else None,
@@ -159,13 +212,13 @@ class McpClientFake:
             "cuentas": [c.model_dump(mode="json") for c in respuesta.cuentas],
         }
 
-    def consultar_movimientos_cuenta(
+    def _consultar_movimientos_cuenta(
         self,
         *,
-        jwt_usuario: str | None,
-        anio: int | None,
-        mes: int | None,
-        tipo: str | None,
+        jwt_usuario: str | None = None,
+        anio: int | None = None,
+        mes: int | None = None,
+        tipo: str | None = None,
         id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:
@@ -311,11 +364,23 @@ class McpTarjetasClientFake:
     [008] Inyecta un `TokenizacionFake` para tokenizar el PAN como en producción (id_ref + mostrar).
     """
 
-    def __init__(self, core: CoreTarjetasFake) -> None:
-        self._core = core
+    def __init__(self, core: CoreTarjetasFake | None = None) -> None:
+        self._core = core if core is not None else CoreTarjetasFake({})
         self._tokenizador = TokenizacionFake(ahora=AHORA)
 
-    def consultar_tarjetas(self, *, jwt_usuario: str | None, tipo: str | None) -> dict:
+    def listar_tools(self) -> list:
+        return definiciones_tarjetas()
+
+    def invocar(self, nombre_base: str, argumentos: dict) -> dict:
+        if nombre_base == "consultar_tarjetas_tool":
+            return self._consultar_tarjetas(**argumentos)
+        if nombre_base == "consultar_movimientos_tarjeta_tool":
+            return self._consultar_movimientos_tarjeta(**argumentos)
+        raise KeyError(nombre_base)
+
+    def _consultar_tarjetas(
+        self, *, jwt_usuario: str | None = None, tipo: str | None = None
+    ) -> dict:
         respuesta = consultar_tarjetas(
             jwt_usuario=jwt_usuario,
             tipo=TipoTarjeta(tipo) if tipo else None,
@@ -330,13 +395,13 @@ class McpTarjetasClientFake:
             "tarjetas": [t.model_dump(mode="json") for t in respuesta.tarjetas],
         }
 
-    def consultar_movimientos_tarjeta(
+    def _consultar_movimientos_tarjeta(
         self,
         *,
-        jwt_usuario: str | None,
-        anio: int | None,
-        mes: int | None,
-        tipo: str | None,
+        jwt_usuario: str | None = None,
+        anio: int | None = None,
+        mes: int | None = None,
+        tipo: str | None = None,
         id_ref: str | None = None,
         desde: int = 0,
     ) -> dict:

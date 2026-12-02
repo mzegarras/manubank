@@ -22,11 +22,15 @@ class GatewayFake:
         self._backend = backend
         self._app_token = app_token
 
-    def consultar_cuentas(self, *, jwt_usuario, tipo):
+    def listar_tools(self):
+        # [012] El contrato de las tools lo publica el MCP detrás del gateway.
+        return self._backend.listar_tools()
+
+    def invocar(self, nombre_base, argumentos):
         if not self._app_token:
             # Rechazo de borde (apiKey mode strict) o gateway no disponible → fallo de origen.
             return {"resultado": "error_origen", "cuentas": []}
-        return self._backend.consultar_cuentas(jwt_usuario=jwt_usuario, tipo=tipo)
+        return self._backend.invocar(nombre_base, argumentos)
 
 
 def test_e1_ruta_feliz_via_gateway(core_demo):

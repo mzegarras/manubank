@@ -11,8 +11,8 @@ from __future__ import annotations
 from langchain.agents import create_agent
 from langchain_anthropic import ChatAnthropic
 
+from src.agent.clients.definicion import ClienteMcp
 from src.agent.prompts.system_prompt import SYSTEM_PROMPT
-from src.agent.tools.consultar_cuentas import McpCuentasClient
 from src.agent.tools.consultar_cuentas import construir_tool as construir_tool_cuentas
 from src.agent.tools.consultar_movimientos_cuenta import (
     construir_tool as construir_tool_movimientos_cuenta,
@@ -20,7 +20,6 @@ from src.agent.tools.consultar_movimientos_cuenta import (
 from src.agent.tools.consultar_movimientos_tarjeta import (
     construir_tool as construir_tool_movimientos_tarjeta,
 )
-from src.agent.tools.consultar_tarjetas import McpTarjetasClient
 from src.agent.tools.consultar_tarjetas import construir_tool as construir_tool_tarjetas
 from src.shared.config import Config, cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
@@ -68,8 +67,8 @@ def _construir_llm(config: Config, jwt_usuario: str | None) -> ChatAnthropic:
 
 def construir_agente(
     *,
-    cliente_cuentas: McpCuentasClient,
-    cliente_tarjetas: McpTarjetasClient,
+    cliente_cuentas: ClienteMcp,
+    cliente_tarjetas: ClienteMcp,
     jwt_usuario: str | None,
     config: Config | None = None,
 ):
@@ -78,6 +77,10 @@ def construir_agente(
     `jwt_usuario` es el contexto de seguridad firmado de la conversación; se liga a cada tool,
     no al LLM. [011] El tráfico del modelo sale por el gateway (LLM Gateway); el agente ya no
     custodia la credencial del proveedor (vive en el gateway).
+
+    [012] La descripción y el schema de cada tool se obtienen de `tools/list` del MCP al construir
+    (vía el cliente). Si el Gateway no responde, `construir_tool_*` propaga la excepción y la
+    construcción **falla rápido** (INV-A7): no se expone ninguna capacidad sin descripción.
     """
     config = config or cargar_config()
 

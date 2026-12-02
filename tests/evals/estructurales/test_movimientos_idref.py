@@ -10,24 +10,27 @@ from __future__ import annotations
 import logging
 
 from src.agent.tools.consultar_movimientos_cuenta import (
-    EntradaConsultarMovimientosCuenta,
-)
-from src.agent.tools.consultar_movimientos_cuenta import (
     construir_tool as t_mov_cuenta,
 )
 from src.agent.tools.consultar_movimientos_tarjeta import (
-    EntradaConsultarMovimientosTarjeta,
+    construir_tool as t_mov_tarjeta,
 )
-from tests.conftest import McpClientFake, emitir_jwt
+from tests.conftest import McpClientFake, McpTarjetasClientFake, emitir_jwt
 
 _ID_REF_INVENTADO = "acct_no_resoluble_aaaaaaaaaaaaaaaaa"
 
 
 def test_selector_es_id_ref_no_numero():
-    for schema in (EntradaConsultarMovimientosCuenta, EntradaConsultarMovimientosTarjeta):
-        campos = set(schema.model_fields)
+    # [012] El schema de entrada proviene de `tools/list` del MCP; se afirma sobre `tool.args`.
+    tools = (
+        t_mov_cuenta(McpClientFake(), jwt_usuario=None),
+        t_mov_tarjeta(McpTarjetasClientFake(), jwt_usuario=None),
+    )
+    for tool in tools:
+        campos = set(tool.args)
         assert "id_ref" in campos
         assert "numero" not in campos  # supersede 005
+        assert "jwt_usuario" not in campos  # identidad nunca visible (Principio IV)
 
 
 def test_idref_no_resoluble_es_no_pertenece_sin_filtrar_referencia(

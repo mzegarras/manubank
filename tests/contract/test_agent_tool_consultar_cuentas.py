@@ -9,13 +9,16 @@ Verifica el contrato de `contracts/agent-tool.consultar_cuentas.md`:
 
 from __future__ import annotations
 
-from src.agent.tools.consultar_cuentas import EntradaConsultarCuentas, construir_tool
+from src.agent.tools.consultar_cuentas import construir_tool
 from tests.conftest import McpClientFake, emitir_jwt
 
 
 def test_entrada_solo_admite_tipo():
-    campos = set(EntradaConsultarCuentas.model_fields.keys())
-    assert campos == {"tipo"}  # sin numero_cuenta / id / nombre (INV-2 / T2)
+    # [012] El schema viene de `tools/list` del MCP; solo `tipo` es visible y NUNCA `jwt_usuario`.
+    tool = construir_tool(McpClientFake(), jwt_usuario=None)
+    campos = set(tool.args)
+    assert campos == {"tipo"}  # sin numero_cuenta / id / nombre ni jwt_usuario (INV-2 / INV-A2/A3)
+    assert "jwt_usuario" not in tool.args
 
 
 def test_inv2_solo_cuentas_del_contexto(core_demo):
@@ -38,8 +41,9 @@ def test_inv3_sin_contexto_no_autenticado(core_demo):
 
 
 def test_inv4_fallo_origen_sin_detalles(core_demo):
-    class McpCaido:
-        def consultar_cuentas(self, **_):
+    class McpCaido(McpClientFake):
+        # [012] Hereda listar_tools() (definiciones del MCP real) y solo falla al invocar.
+        def invocar(self, nombre_base, argumentos):
             # El cliente del MCP traduce el fallo a un resultado, no propaga trazas.
             return {"resultado": "error_origen", "cuentas": []}
 
