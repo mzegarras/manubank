@@ -143,9 +143,9 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   cierra SEC-004/002/005; abre **SEC-006** (UI de Jaeger sin auth, solo prueba). `[011]`
 - **Un MCP nuevo = un `target` adicional del mismo agentgateway** (gateway multi-target); el
   agente no conoce su dirección interna, solo la URL del gateway. **Una capacidad = una tool**;
-  el cliente del gateway es **genérico y único** (`src/agent/clients/mcp_http.py`: `McpGatewayHttp`,
-  sirve TODAS las tools de todos los targets vía `tools/list`/`invocar`; antes había uno por-target,
-  unificado en `[012]`). `construir_agente` registra TODAS las tools. Una capacidad nueva puede ser **(a)** un target nuevo
+  el cliente del gateway es **genérico y único** (`src/agent/clients/gateway_bridge.py`:
+  `GatewayMcpBridge` `[014]`, antes `McpGatewayHttp`; sirve TODAS las tools de todos los targets vía
+  `tools/list`/`invocar`; antes había uno por-target, unificado en `[012]`). `construir_agente` registra TODAS las tools. Una capacidad nueva puede ser **(a)** un target nuevo
   `[003]` o **(b)** una operación nueva en un MCP ya publicado — en el caso (b) **no** cambian
   `gateway/agentgateway/config.yaml` ni `docker-compose.yml`. `[003]` `[004]`
 - **Descripción y schema de cada tool del agente = `tools/list` del MCP** `[012]`: el MCP es la **única
@@ -155,22 +155,59 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `jwt_usuario`. El wrapper del agente (`src/agent/tools/*.py`) NO copia descripción ni parámetros: es
   **routing** (constantes `nombre_agente`/`nombre_base_mcp`/`capacidad`) que delega en
   `tools/fabrica.construir_tool_mcp`. El cliente del gateway es **genérico y único**
-  (`src/agent/clients/mcp_http.py`: `McpGatewayHttp`): `listar_tools()` (memoizado) +
+  (`src/agent/clients/gateway_bridge.py`: `GatewayMcpBridge` `[014]`): `listar_tools()` (memoizado) +
   `invocar(nombre_base, argumentos)` — sin métodos tipados ni un cliente por-target (duplicado). En la entrada el
   wrapper **solo** inyecta `jwt_usuario` (excluido del schema visible por nombre fijo `jwt_usuario` —
   helper `src/shared/esquema_tool.py`: `excluir_identidad` + `descripcion_desde_docstring`; Principio IV,
   eval `test_principio_iv_identidad`); en la salida transforma con `a_resultado` (III/VII). `construir_agente`
   obtiene las definiciones al construir y **falla rápido** si el Gateway no responde (sin degradado ni
   caché). Añadir/ajustar la descripción o parámetros de una capacidad toca **solo** el archivo del MCP. `[012]`
-- **Negociación de versión del protocolo MCP en el cliente del gateway**: `McpGatewayHttp` abre la
-  sesión con `negotiate_auto(session)` (helper `_abrir_sesion`, de `mcp.client._probe`), **no** con
-  `session.initialize()` directo. Así se sondea `server/discover` a la **última versión moderna** que
+- **Negociación de versión del protocolo MCP en el cliente del gateway**: el cliente del gateway
+  (`GatewayMcpBridge` `[014]`, antes `McpGatewayHttp`) abre la sesión con `negotiate_auto(session)`
+  (en `_abrir`, de `mcp.client._probe`), **no** con `session.initialize()` directo. Así se sondea
+  `server/discover` a la **última versión moderna** que
   conoce el SDK (`LATEST_MODERN_VERSION`, hoy `2026-07-28`) y, si el gateway no la soporta, se **degrada
   con elegancia** al handshake legacy (`initialize`); solo los errores de transporte se propagan. Al
   usar el transporte de bajo nivel (`streamable_http_client` + `ClientSession`) esta es la vía para la
   última versión; `negotiate_auto` es interno del SDK (`_probe`) y podría moverse entre versiones de
   `mcp`. Los dobles de `ClientSession` en tests deben implementar `send_discover` (p. ej. lanzando
-  `MCPError(METHOD_NOT_FOUND)` para simular un servidor legacy).
+  `MCPError(METHOD_NOT_FOUND)` para simular un servidor legacy); si falta, `negotiate_auto` lanza
+  `AttributeError` y la invocación cae a `error_origen` (no es el camino que se quiere probar).
+- **Cliente del gateway: sesión persistente + resiliencia (`GatewayMcpBridge`) `[014]`** — reemplaza
+  `McpGatewayHttp`. Es un bridge **nativo estilo `MultiServerMCPClient` sobre `mcp` 2.x** (NO
+  `langchain-mcp-adapters`, que fija `mcp<2.0.0` y degradaría la plataforma): mantiene **una** sesión
+  MCP viva por proceso (singleton) sobre la única URL del gateway que multiplexa los 3 MCP, con **una
+  sola** init/`negotiate_auto`; antes se abría una sesión nueva por `tools/call`. Como el SDK `mcp` es
+  async y el agente invoca tools **sync**, el bridge corre un *event loop* en un **hilo dedicado** y
+  despacha corutinas con `run_coroutine_threadsafe`; así el Protocolo `ClienteMcp` sigue **sync** (cero
+  ripple en `fabrica`/`main`/dobles). `invocar()` reintenta ante **transitorios** y **reabre** la
+  sesión si cae (reconexión); `listar_tools()` **propaga** el fallo de apertura (fail-fast al construir,
+  INV-A16). `cerrar()` cierra la sesión y detiene el bucle. `main` construye el bridge **una vez** y lo
+  cierra al terminar.
+- **Reintentos transversales `shared/reintentos.py` `[014]`** — `ejecutar_con_reintentos(intento, ...)`
+  + clasificador `es_transitorio(exc)` (True para `httpx.ConnectError`/`ConnectTimeout`/`ReadTimeout`,
+  `HTTPStatusError` ∈ {502,503,504} y caídas de sesión/transporte; False para 4xx y fallos de negocio).
+  `dormir` inyectable (pruebas sin esperas). Config: `MANUBANK_MCP_MAX_REINTENTOS` (3) y
+  `MANUBANK_MCP_BACKOFF_BASE_SEG` (0.2). Un reintento de escritura **no duplica** (idempotencia por
+  token→folio de `013`).
+- **Identidad por-petición vía `ContextVar` `[014]`** (`src/agent/contexto_identidad.py`:
+  `jwt_actual`): el agente/tools se construyen **una vez** (singleton) pero el JWT cambia por petición;
+  `main` lo **fija por turno** y `fabrica._run` lo lee para inyectar `jwt_usuario` como **argumento**
+  del `tools/call` (fallback: el JWT de construcción). El JWT **nunca** va en `Authorization` (reservado
+  al app-token del borde, X/SEC-002) ni es visible al LLM (IV). Como la identidad va en los argumentos
+  y no en la conexión, la sesión compartida es **identidad-agnóstica** (no cruza JWT entre peticiones).
+- **Gateway stateless + pool HTTP caliente + singleton de app `[014]`**: (1) el bloque `mcp` del
+  `gateway/agentgateway/config.yaml` usa **`statefulMode: stateless`** — el gateway no emite
+  `Mcp-Session-Id` (el cliente igual hace `initialize`, responde 200 sin session id), así un reinicio
+  del gateway **no** produce 404 por sesión perdida y se puede escalar sin estado en memoria
+  (test `test_gateway_config.test_modo_stateless`). (2) `GatewayMcpBridge` mantiene **un** pool
+  `httpx.AsyncClient` con límites (`httpx.Limits`, por defecto `max_connections=200`,
+  `max_keepalive_connections=50`; config `MANUBANK_MCP_MAX_CONNECTIONS`/`MANUBANK_MCP_MAX_KEEPALIVE`)
+  que **sobrevive** a las reconexiones de la sesión MCP (`_reabrir` reusa el pool; solo `cerrar()` lo
+  cierra) → sockets TCP/TLS calientes para miles de usuarios; `streamable_http_client` con
+  `terminate_on_close=False` (sin DELETE de sesión en stateless). (3) `src/agent/aplicacion.py:
+  obtener_app(constructor)` memoiza la construcción del **agente + puente** a nivel de proceso (tools
+  descubiertas una vez), lista para el *lifespan* de un servidor; `main` la usa.
 - **`src/mcp_reclamos/`** — primera capacidad de **escritura** del proyecto (Principio VIII). MCP nuevo
   = tercer target del gateway; vive **solo** en `manubank-interna` (**no** usa el vault). La escritura
   es un **flujo de dos pasos**: `preparar_reclamo` valida pertenencia y **emite un token de

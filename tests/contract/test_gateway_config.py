@@ -64,3 +64,8 @@ def test_borde_exige_credencial_de_aplicacion():
 
 def test_puerto_mcp_3000():
     assert _cargar()["mcp"]["port"] == 3000
+
+
+def test_modo_stateless():
+    # [014] Sin gestión de Mcp-Session-Id → sin 404 al reiniciar el gateway; escalable sin estado.
+    assert _cargar()["mcp"]["statefulMode"] == "stateless"

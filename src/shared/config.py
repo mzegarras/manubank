@@ -42,6 +42,15 @@ class Config:
     conversacion_ttl_abs_segundos: int
     # [010] Ruta del YAML de reglas de enmascarado del vault. None ⇒ el empaquetado por defecto.
     mascaras_path: str | None
+    # [014] Resiliencia del cliente del Gateway: nº máximo de reintentos ante errores transitorios
+    # (502/503/504, ConnectError/ReadTimeout) y espera base del backoff. Ver data-model.md →
+    # PolíticaDeReintentos.
+    mcp_max_reintentos: int
+    mcp_backoff_base_seg: float
+    # [014] Pool HTTP del cliente del Gateway (sockets TCP/TLS calientes, reutilizados entre
+    # peticiones y a través de reconexiones): límites del pool a nivel de proceso.
+    mcp_max_connections: int
+    mcp_max_keepalive: int
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -79,4 +88,10 @@ def cargar_config() -> Config:
             os.getenv("MANUBANK_CONVERSACION_TTL_ABS_SEGUNDOS", "28800")
         ),
         mascaras_path=os.getenv("MANUBANK_MASCARAS_PATH"),
+        # [014] Reintentos del cliente del Gateway (resiliencia). Default 3 (data-model.md).
+        mcp_max_reintentos=int(os.getenv("MANUBANK_MCP_MAX_REINTENTOS", "3")),
+        mcp_backoff_base_seg=float(os.getenv("MANUBANK_MCP_BACKOFF_BASE_SEG", "0.2")),
+        # [014] Pool HTTP a nivel de proceso (sockets calientes para miles de usuarios).
+        mcp_max_connections=int(os.getenv("MANUBANK_MCP_MAX_CONNECTIONS", "200")),
+        mcp_max_keepalive=int(os.getenv("MANUBANK_MCP_MAX_KEEPALIVE", "50")),
     )

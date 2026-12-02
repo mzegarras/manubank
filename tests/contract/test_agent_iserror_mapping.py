@@ -11,8 +11,11 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-import src.agent.clients.mcp_http as mod_cuentas
-import src.agent.clients.mcp_http as mod_tarjetas
+import mcp_types as _mcp_types
+from mcp.shared.exceptions import MCPError
+
+import src.agent.clients.gateway_bridge as mod_cuentas
+import src.agent.clients.gateway_bridge as mod_tarjetas
 
 
 class _TransporteCM:
@@ -34,6 +37,9 @@ def _sesion_iserror():
         async def __aexit__(self, *exc):
             return False
 
+        async def send_discover(self, version):
+            raise MCPError(_mcp_types.METHOD_NOT_FOUND, "method not found")
+
         async def initialize(self):
             return None
 
@@ -51,7 +57,7 @@ def _sesion_iserror():
 
 def _cliente_con_nombre(mod, base: str):
     """Cliente con la resolución de nombre ya sembrada (sin `tools/list`), para aislar el mapeo D-ERR."""
-    cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok")
+    cliente = mod.GatewayMcpBridge("http://agentgateway:3000/mcp", app_token="tok")
     cliente._nombre_cache[base] = base  # [013] evita que `invocar` pida `tools/list`
     return cliente
 

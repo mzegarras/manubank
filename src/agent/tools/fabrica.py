@@ -15,6 +15,7 @@ from __future__ import annotations
 from langchain_core.tools import StructuredTool
 
 from src.agent.clients.definicion import ClienteMcp, DefinicionTool
+from src.agent.contexto_identidad import leer as leer_identidad
 from src.shared.esquema_tool import NOMBRE_IDENTIDAD, descripcion_desde_docstring, excluir_identidad
 from src.shared.resultado import a_resultado
 
@@ -32,7 +33,10 @@ def construir_tool_mcp(
     `nombre_base`: nombre de la operación en el MCP (p. ej. `consultar_cuentas_tool`).
     `capacidad`: clave para `a_resultado` (`cuentas`|`tarjetas`|`movimientos`).
     `nombre_agente`: nombre de la tool tal como lo ve el LLM (estable).
-    `jwt_usuario`: identidad del contexto seguro; se inyecta en cada invocación, nunca desde el LLM.
+    `jwt_usuario`: identidad por defecto del contexto seguro; se inyecta en cada invocación, nunca
+      desde el LLM. [014] Si hay identidad **por-petición** en el `ContextVar` (`contexto_identidad`),
+      esa tiene prioridad (habilita un agente singleton que sirve a varios usuarios); el `jwt_usuario`
+      de construcción es el fallback (compatibilidad y pruebas).
     """
     definicion = _buscar_definicion(cliente.listar_tools(), nombre_base)
     descripcion = descripcion_desde_docstring(definicion.description)
@@ -43,8 +47,9 @@ def construir_tool_mcp(
 
     def _run(**kwargs) -> dict:
         # El wrapper solo arma los argumentos e inyecta la identidad; el schema ya excluye jwt_usuario.
+        # [014] La identidad se resuelve por-petición del ContextVar; si no hay, cae al de construcción.
         argumentos = {k: v for k, v in kwargs.items() if v is not None}
-        argumentos[NOMBRE_IDENTIDAD] = jwt_usuario or ""
+        argumentos[NOMBRE_IDENTIDAD] = leer_identidad() or jwt_usuario or ""
         return a_resultado(capacidad, cliente.invocar(nombre_base, argumentos))
 
     return StructuredTool.from_function(

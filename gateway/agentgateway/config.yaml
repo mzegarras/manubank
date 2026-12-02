@@ -59,6 +59,11 @@ frontendPolicies:
 
 mcp:
   port: 3000
+  # [014] Modo STATELESS: el gateway no crea sesión ni devuelve `Mcp-Session-Id`. El cliente sigue
+  # haciendo el handshake `initialize` (responde HTTP 200 sin session id). Beneficios: un reinicio
+  # del gateway NO invalida sesiones (sin 404 por `Mcp-Session-Id` perdido) y se pueden escalar
+  # réplicas sin estado en memoria. El cliente del agente ya reconecta ante cortes (reintentos [014]).
+  statefulMode: stateless
   policies:
     # Autenticación de borde (agente→gateway): una credencial válida DEBE estar presente.
     apiKey:
@@ -71,6 +76,8 @@ mcp:
       allowHeaders:
         - "*"
       exposeHeaders:
+        # [014] En modo stateless no se emite `Mcp-Session-Id`; se deja expuesto por compatibilidad
+        # (inocuo si no aparece) y por si se revierte a stateful.
         - "Mcp-Session-Id"
   # Targets: MCP de Cuentas y MCP de Tarjetas (003), alcanzables solo por la red interna de
   # Docker. Añadir una capacidad = añadir un target aquí; el agente sigue apuntando solo al
