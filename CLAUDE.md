@@ -162,6 +162,15 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   eval `test_principio_iv_identidad`); en la salida transforma con `a_resultado` (III/VII). `construir_agente`
   obtiene las definiciones al construir y **falla rápido** si el Gateway no responde (sin degradado ni
   caché). Añadir/ajustar la descripción o parámetros de una capacidad toca **solo** el archivo del MCP. `[012]`
+- **Negociación de versión del protocolo MCP en el cliente del gateway**: `McpGatewayHttp` abre la
+  sesión con `negotiate_auto(session)` (helper `_abrir_sesion`, de `mcp.client._probe`), **no** con
+  `session.initialize()` directo. Así se sondea `server/discover` a la **última versión moderna** que
+  conoce el SDK (`LATEST_MODERN_VERSION`, hoy `2026-07-28`) y, si el gateway no la soporta, se **degrada
+  con elegancia** al handshake legacy (`initialize`); solo los errores de transporte se propagan. Al
+  usar el transporte de bajo nivel (`streamable_http_client` + `ClientSession`) esta es la vía para la
+  última versión; `negotiate_auto` es interno del SDK (`_probe`) y podría moverse entre versiones de
+  `mcp`. Los dobles de `ClientSession` en tests deben implementar `send_discover` (p. ej. lanzando
+  `MCPError(METHOD_NOT_FOUND)` para simular un servidor legacy).
 - **`src/mcp_reclamos/`** — primera capacidad de **escritura** del proyecto (Principio VIII). MCP nuevo
   = tercer target del gateway; vive **solo** en `manubank-interna` (**no** usa el vault). La escritura
   es un **flujo de dos pasos**: `preparar_reclamo` valida pertenencia y **emite un token de
