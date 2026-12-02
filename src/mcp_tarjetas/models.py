@@ -20,6 +20,7 @@ from enum import Enum
 from pydantic import BaseModel
 
 from src.shared.identificadores import derivar_id_movimiento
+from src.shared.saneo import sanear_glosa
 
 
 class TipoTarjeta(str, Enum):
@@ -124,14 +125,15 @@ class ResumenMovimientoTarjeta(BaseModel):
 
     @classmethod
     def desde_movimiento(cls, mov: MovimientoTarjeta) -> ResumenMovimientoTarjeta:
-        # SEC-004: copia directa; solo se separan fecha y hora. Al remediar, aquí se
-        # tokeniza/enmascara la referencia (PAN) y se sanea la glosa.
+        # [016] La glosa se SANEA de forma determinista antes de exponerla (dato no confiable, TM9;
+        # Principio VI/VII). El `id_movimiento` se sigue derivando del contenido CRUDO (INV-SG8). La
+        # referencia (PAN) sigue en claro: SEC-004 abierta; su tokenización es trabajo aparte.
         return cls(
-            id_movimiento=mov.id_movimiento,  # [013] no sensible (hash de contenido)
+            id_movimiento=mov.id_movimiento,  # [013] no sensible (derivado del crudo)
             numero_tarjeta=mov.numero_tarjeta,
             fecha=mov.fecha_hora.strftime("%Y-%m-%d"),
             hora=mov.fecha_hora.strftime("%H:%M"),
-            glosa=mov.glosa,
+            glosa=sanear_glosa(mov.glosa),  # [016] neutralización determinista (INV-SG1..SG6)
             moneda=mov.moneda,
             importe=mov.importe,
             saldo=mov.saldo,

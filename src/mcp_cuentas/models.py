@@ -20,6 +20,7 @@ from enum import Enum
 from pydantic import BaseModel
 
 from src.shared.identificadores import derivar_id_movimiento
+from src.shared.saneo import sanear_glosa
 
 
 class TipoCuenta(str, Enum):
@@ -118,14 +119,16 @@ class ResumenMovimientoCuenta(BaseModel):
 
     @classmethod
     def desde_movimiento(cls, mov: MovimientoCuenta) -> ResumenMovimientoCuenta:
-        # SEC-004: copia directa; solo se separan fecha y hora. Al remediar, aquí se
-        # tokeniza/enmascara la referencia y se sanea la glosa.
+        # [016] La glosa se SANEA de forma determinista antes de exponerla (dato no confiable, TM9;
+        # Principio VI/VII). El `id_movimiento` se sigue derivando del contenido CRUDO (INV-SG8): se
+        # lee de `mov.id_movimiento`, no del texto saneado. SEC-004 sigue abierta (el número de
+        # cuenta viaja en claro; su tokenización es trabajo aparte).
         return cls(
-            id_movimiento=mov.id_movimiento,  # [013] no sensible (hash de contenido)
+            id_movimiento=mov.id_movimiento,  # [013] no sensible (derivado del crudo)
             numero_cuenta=mov.numero_cuenta,
             fecha=mov.fecha_hora.strftime("%Y-%m-%d"),
             hora=mov.fecha_hora.strftime("%H:%M"),
-            glosa=mov.glosa,
+            glosa=sanear_glosa(mov.glosa),  # [016] neutralización determinista (INV-SG1..SG6)
             moneda=mov.moneda,
             importe=mov.importe,
             saldo=mov.saldo,

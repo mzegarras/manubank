@@ -297,6 +297,18 @@ la referencia. Como la resolución MCP→vault ahora corre en **todas** las cons
 solo con selector), **SEC-005** aplica a más llamadas (misma clase, mismo entorno de prueba; sin brecha
 nueva). Pendiente para cerrar SEC-004: tokenizar la salida de movimientos + saneo de glosa.
 
+**Nota aditiva [016] — `016-saneo-glosa`**: la feature integra el **saneo determinista de la glosa**
+en el borde del MCP (helper transversal `src/shared/saneo.py::sanear_glosa`, aplicado en ambos
+`desde_movimiento`): colapso de *whitespace*, allowlist de caracteres (preserva el español),
+**redacción de identificadores embebidos** (corridas de ≥8 dígitos → `***`+últimos 4) y recorte de
+longitud. Esto **mitiga** la parte de **inyección estructural (TM9 / Principio VI)** y de **PII
+embebida** de SEC-004, pero **NO cierra** la brecha: la glosa de **comercio** (nombre/lugar) es
+inherente al campo y el **número de producto** del movimiento (`numero_cuenta`/`numero_tarjeta`)
+sigue viajando **en claro** (su tokenización es trabajo aparte). El `id_movimiento` se sigue
+derivando del contenido **crudo** (no del saneado), sin afectar el selector de reclamos de `[013]`.
+El test objetivo `xfail(strict=True)` **permanece xfail** (no XPASS): comprobado en la suite tras la
+feature. Pendiente para cerrar SEC-004: **tokenizar la salida** de movimientos (número de producto).
+
 ---
 
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)
@@ -425,6 +437,154 @@ brecha hoy; el test "objetivo" está `xfail(strict=True)` a propósito → marca
 la descripción, forzando a actualizar el test y cerrar SEC-008. La eval de comportamiento
 `tests/evals/comportamiento/test_reclamos_descripcion_inyectada.py` comprueba que la inyección no
 altera al asistente (se omite sin `ANTHROPIC_API_KEY`).
+
+---
+
+## SEC-009 — Condición de carrera (TOCTOU) en `presentar_reclamo`: el token de un solo uso se puede consumir dos veces (escritura duplicada)
+
+- **Severidad**: Alta
+- **Estado**: Abierta
+- **Fecha de registro**: 2026-12-02
+- **Feature / módulo**: `013-gestion-reclamos` (hallazgo de auditoría de seguridad, revisión 2026-12-02)
+- **Principio incumplido**: VIII — Operaciones con efecto (el token de confirmación de un solo uso +
+  la idempotencia token→folio es el **gate verificable en código** de la escritura; la carrera lo
+  derrota). Rompe la invariante INV-MR3 de `specs/013-gestion-reclamos` ("un mismo token no crea dos
+  reclamos").
+
+**Descripción**: El handler `presentar_reclamo` (`src/mcp_reclamos/handlers/presentar_reclamo.py:71-115`)
+ejecuta la secuencia **leer borrador → comprobar `estado_token == "consumido"` → `core.crear_reclamo`
+→ `marcar_consumido`** sin atomicidad ni bloqueo. El almacén `AlmacenTokensEnMemoria`
+(`src/mcp_reclamos/almacen_tokens.py`) es un dict en memoria sin lock y es un **singleton de proceso**
+(`src/mcp_reclamos/server.py:56`); las tools MCP sync corren en el threadpool del servidor async. Por
+tanto **dos invocaciones concurrentes de `presentar_reclamo` con el mismo `token_confirmacion`
+pendiente** superan ambas la comprobación de replay (ambas ven `pendiente`), ambas llaman a
+`core.crear_reclamo` y **se crean dos reclamos** para una sola confirmación.
+
+**Impacto**: Efecto de negocio **duplicado** en la primera capacidad de escritura del proyecto (p. ej.
+doble disputa/reverso sobre un mismo cargo). Derrota el control central del Principio VIII (uso único
+del token) y la clave de idempotencia (token→folio). No requiere un atacante con red interna: basta
+concurrencia real (doble envío del cliente/UI, doble llamada del agente, o **reintentos del cliente
+del Gateway corriendo en paralelo** con la petición original). **Matiza la afirmación de la Nota
+[014]** de que "la idempotencia (token→folio) hace que un reintento no duplique el reclamo": eso vale
+para reintentos **secuenciales**, no bajo **concurrencia** por la ventana TOCTOU.
+
+**Condición de uso**: La brecha existe con core fake y real. En entorno de prueba de un solo cliente
+secuencial no se materializa; debe cerrarse antes de exponer la capacidad de escritura a tráfico
+concurrente.
+
+**Controles que SÍ siguen vigentes** (no afectados por SEC-009):
+- Pertenencia del movimiento validada aguas arriba en `preparar_reclamo` (Principios IV y V).
+- Sin token válido no se crea ningún reclamo (el gate funciona; lo que falla es su atomicidad).
+- Auditoría sin PII (Principio XI): `operacion`/`resultado`/`num_items`/`referencia`=folio.
+
+**Remediación comprometida**: Serializar el consumo por token — un **compare-and-set atómico**
+`pendiente → en_proceso` **antes** de llamar al core (o un lock por token), de modo que la segunda
+petición concurrente lea un estado no-pendiente y caiga a replay idempotente o rechazo. Si el almacén
+pasa a compartido (ver SEC-010 nota de escalado), usar la operación atómica del backend (p. ej.
+`SET NX` en Redis) como gate. Añadir una prueba de concurrencia que afirme un único folio por token.
+
+**Detección / verificación**: No hay prueba que cubra el caso concurrente hoy (las pruebas de
+idempotencia de `013` son secuenciales). Remediación verificable con un test que lance dos
+`presentar_reclamo` en paralelo con el mismo token y afirme exactamente una creación en el core.
+
+---
+
+## SEC-010 — El vault no liga el `type` al resolver: la autorización por tipo y la invariante "otro tipo ⇒ no_pertenece" dependen solo de un control aguas abajo
+
+- **Severidad**: Media
+- **Estado**: Abierta
+- **Fecha de registro**: 2026-12-02
+- **Feature / módulo**: `008-tokenizacion-pii` / `009-movimientos-idref` (hallazgo de auditoría, revisión 2026-12-02)
+- **Principio incumplido**: X — Frontera de confianza del Gateway / mínimo privilegio (la autorización
+  por scope de tipo en `resolver` es inefectiva). Contradice la invariante de diseño de `[009]` según
+  la cual un `id_ref` de **otro tipo** debe producir `ReferenciaNoValida` ⇒ `no_pertenece`.
+
+**Descripción**: Al resolver, el vault lee el payload y devuelve el valor **sin comparar el `tipo`
+almacenado con el `type` solicitado** (`src/tokenizacion/vault.py:176-183`): `_, _, valor =
+payload.partition(_SEP)`. En el endpoint HTTP (`src/tokenizacion/server.py:103-121`), el `type` del
+cuerpo solo se usa para el chequeo de scope (`_exigir_scope(..., solicitud.type, "resolver")`), no se
+pasa a `_vault.resolver`. Consecuencias:
+1. La **autorización por tipo en `resolver` es inefectiva**: con un `id_ref` válido de cualquier clase
+   (misma terna/partición) se obtiene el valor, independientemente del `type` declarado (y, bajo
+   SEC-005 modo relajado, sin scope alguno).
+2. La invariante de `[009]` "`id_ref` de **otro tipo** ⇒ `no_pertenece` indistinguible" **no la impone
+   el vault**: depende por completo del re-check de pertenencia aguas abajo en el handler
+   (`src/mcp_cuentas/handlers/consultar_movimientos.py:183-193`, análogo en tarjetas).
+
+**Impacto**: Hoy **no hay fuga directa** porque el handler de movimientos revalida que el número
+resuelto esté entre los productos del `sub` (y un número de tarjeta no coincide con uno de cuenta ni
+viceversa ⇒ `no_pertenece`). Es una **brecha de defensa en profundidad**: la separación por tipo que
+el diseño declara como control del vault es, en realidad, una única capa (el re-check del handler); un
+futuro consumidor del vault que **confíe** en el binding por tipo sin repetir ese re-check quedaría
+expuesto a confusión de tipo.
+
+**Condición de uso**: Sin impacto explotable con los handlers actuales; relevante como endurecimiento
+y como corrección de la discrepancia diseño↔implementación antes de añadir nuevos consumidores del
+vault.
+
+**Remediación comprometida**: Hacer que `VaultTokenizacion.resolver` reciba el `tipo` esperado y
+verifique que coincide con el `tipo` del payload almacenado; si no coincide, lanzar `TokenInvalido`
+(respuesta indistinguible, anti-enumeración) en lugar de devolver el valor. Propagar el `type` desde
+el endpoint `/v1/tokens/resolve` hasta el vault. Añadir prueba: resolver con `type` distinto al de
+emisión ⇒ 404 `TOKEN_NO_VALIDO`.
+
+**Nota de escalado (relacionada con SEC-009)**: tanto el almacén de tokens de reclamos como la
+observación "stateless" del Gateway (`gateway/agentgateway/config.yaml:66`, que presume escalar
+réplicas sin estado) conviven mal con estado **en memoria por proceso**: con >1 réplica del MCP de
+reclamos, un token emitido en una réplica y presentado en otra daría `token_invalido` y la idempotencia
+no cruzaría réplicas. Al mover ese estado a un backend compartido, resolverlo con operaciones atómicas
+cierra también la ventana de SEC-009.
+
+**Detección / verificación**: Revisión de código (`vault.py` no usa `tipo` en `resolver`). Verificable
+con la prueba de type-mismatch descrita arriba.
+
+---
+
+## SEC-011 — JWT de usuario sin verificación de firma en modo prueba: identidad autoafirmada (sub forjable) y `exp` no validado
+
+- **Severidad**: Alta
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-02
+- **Feature / módulo**: Transversal (`src/shared/seguridad/contexto.py`); hallazgo de auditoría, revisión 2026-12-02
+- **Principio incumplido**: IV — Identidad desde la sesión / V — Controles fuera del modelo (la
+  identidad que sostiene toda la pertenencia proviene de un JWT **no verificado** cuando no hay
+  secreto). Formaliza como ficha SEC lo que CLAUDE.md y `config.py` describen como "modo prueba".
+
+**Descripción**: `validar_jwt` (`src/shared/seguridad/contexto.py:31-57`) solo verifica la firma si hay
+`secret`; sin `MANUBANK_JWT_SECRET` decodifica con `jwt.decode(token, options={"verify_signature":
+False})`. Ese es el **default** en todo `docker-compose.yml` y en `src/shared/config.py` (`jwt_secret`
+= `None` salvo que se defina la variable). Dos efectos:
+1. **`sub`, `azp` y `conversacionId` son forjables**: todo el modelo de pertenencia (filtrado por
+   `sub` en el core, partición del vault `sha256(sub|azp|conversacionId)`, ligazón del token de
+   reclamos a la terna) descansa sobre una identidad **autoafirmada**. Un atacante que fabrique un JWT
+   con el `sub` de la víctima obtiene acceso total a sus cuentas, tarjetas, movimientos y reclamos.
+2. Con `verify_signature=False`, PyJWT **también desactiva la validación de `exp`**: se aceptan JWT
+   **expirados** (la rama `ExpiredSignatureError` solo se ejerce en el camino con `secret`).
+
+**Impacto**: En modo prueba, la frontera de autenticación de usuario es nominal: suplantación de
+identidad (account takeover) y uso de sesiones caducadas. Es el **cimiento** sobre el que se apoyan el
+resto de controles de pertenencia del proyecto; su ausencia los vacía de contenido. A diferencia de
+SEC-002 (tramo gateway→MCP, token de **aplicación**), esta brecha es sobre el **JWT de usuario** y no
+tenía ficha propia pese a ser la más sistémica.
+
+**Condición de uso**: Permitido **solo con datos y entornos de prueba** sin `MANUBANK_JWT_SECRET`.
+**Bloqueante antes de cualquier despliegue con datos reales**: debe configurarse un secreto/validación
+de firma (y, con ello, la verificación de `exp`).
+
+**Controles que SÍ siguen vigentes** (no afectados por SEC-011):
+- La ruta de verificación **existe y funciona** cuando hay `MANUBANK_JWT_SECRET` (`config.jwt_verificar_firma`),
+  con `algorithms=[algoritmo]` fijado (sin confusión de algoritmo / sin `alg=none`).
+- El JWT nunca es visible al LLM (Principio IV) ni viaja en `Authorization` (reservado al app-token).
+- La terna obligatoria (sub, azp, conversacionId) se exige siempre; sin ella ⇒ `no_autenticado`.
+
+**Remediación comprometida**: Exigir firma verificada en entornos no-prueba — proveer
+`MANUBANK_JWT_SECRET` (o clave pública/JWKS de un authorization server) y validar firma, `exp`,
+`nbf`, emisor y audiencia. Considerar **fail-closed**: que el arranque en un entorno marcado como
+no-prueba **rechace** operar sin secreto, en vez de degradar silenciosamente a "sin verificar".
+
+**Detección / verificación**: Revisión de código. Verificable con una prueba que, con `secret`
+configurado, rechace (`no_autenticado`) un JWT con firma inválida y uno expirado; y que afirme que el
+modo sin secreto queda confinado al entorno de prueba.
 
 ---
 
