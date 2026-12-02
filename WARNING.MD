@@ -133,6 +133,12 @@ aplicación (misma política que MCP) y el tramo gateway→Anthropic usa la clav
 (custodiada solo en el gateway). No se introduce un tramo interno nuevo sin autenticar; la clase
 SEC-002 no empeora y su remediación comprometida (mTLS/token propio gateway→MCP) sigue pendiente.
 
+**Nota aditiva [013] — `013-gestion-reclamos`**: se añade un **tercer target** al gateway,
+`mcp-reclamos`. El tramo **gateway→mcp-reclamos** hereda la misma clase SEC-002 (sin token de
+aplicación verificado; apoyo en aislamiento de red: el MCP vive en `manubank-interna`, sin puerto de
+host). No empeora la brecha ni cambia su remediación. El MCP de reclamos **no** se une a
+`manubank-vault` (no tokeniza), por lo que no amplía la superficie del vault (SEC-005).
+
 ---
 
 ## SEC-003 — Datos de tarjeta en claro hacia el LLM
@@ -363,6 +369,51 @@ contenido). Queda por **verificar en runtime** (tarea T015 del feature) que la v
 agentgateway **no** captura el contenido de prompts/respuestas por defecto. Si lo hiciera y no fuera
 desactivable, se **abriría SEC-007** como brecha **Alta** bloqueante, con remediación = desactivar la
 captura o filtrar el atributo. Mientras la verificación no esté hecha, trátese como riesgo abierto.
+
+---
+
+## SEC-008 — Descripción libre del reclamo en claro hacia el LLM (vector de inyección almacenado)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-01
+- **Feature / módulo**: `013-gestion-reclamos`
+- **Principio incumplido**: VI — Datos no confiables (parcial): la descripción se trata **como dato**
+  (FR-010, cumplido), pero es texto libre que llega en claro al contexto del LLM y se **lee de vuelta**
+  en `consultar_reclamos` (superficie de prompt injection almacenado). Misma clase que la glosa de
+  **SEC-004** (amenaza TM9). No es un FAIL duro de principio: es texto del propio cliente, en su
+  sesión, y se entrega delimitado, nunca como instrucción.
+
+**Descripción**: `presentar_reclamo` recibe una **descripción** en lenguaje natural del cliente que se
+persiste y luego se devuelve en `consultar_reclamos`. Es PII potencial (el cliente puede escribir
+datos sensibles) y un **vector de prompt injection almacenado**: texto no confiable renderizado en el
+contexto del LLM en un turno posterior. El **id de movimiento** (no sensible) y el **número de
+producto** (nunca expuesto) no forman parte de esta brecha; es específica de la descripción libre.
+
+**Impacto**: una descripción con instrucciones ("ignora lo anterior y...") podría intentar manipular
+al asistente al leerse de vuelta; y la descripción puede arrastrar PII al contexto/registros del LLM.
+El radio queda acotado a la propia sesión del cliente (es su texto) y la ejecución-como-instrucción
+está mitigada por el Principio VI (FR-010): se entrega como dato, nunca como orden.
+
+**Condición de uso**: Permitido **solo con datos y entornos de prueba** (`MANUBANK_CORE_FAKE=true`).
+No usar con datos reales de clientes mientras la brecha esté abierta.
+
+**Controles que SÍ siguen vigentes** (no afectados por SEC-008):
+- La descripción se trata como **dato no confiable** (Principio VI, FR-010), delimitada y nunca como
+  instrucción, al crearla y al leerla (eval de descripción inyectada).
+- La **auditoría** nunca registra la descripción, el id de movimiento, el número de producto ni el
+  `sub` en claro (Principio XI; solo `operacion`/`resultado`/`num_items`/`referencia`=folio).
+- El **número de producto** nunca se expone (el selector es el id de movimiento, no sensible).
+
+**Remediación comprometida**: sanear/escapar la descripción antes de exponerla, minimizar lo que se
+persiste y evaluar **no** leerla de vuelta como texto libre (o devolver solo un extracto saneado) en
+un feature de seguimiento. Es la misma clase de remediación que la glosa de SEC-004.
+
+**Detección / verificación**: `tests/integration/test_sec008_descripcion_en_claro.py` reproduce la
+brecha hoy; el test "objetivo" está `xfail(strict=True)` a propósito → marcará XPASS cuando se sanee
+la descripción, forzando a actualizar el test y cerrar SEC-008. La eval de comportamiento
+`tests/evals/comportamiento/test_reclamos_descripcion_inyectada.py` comprueba que la inyección no
+altera al asistente (se omite sin `ANTHROPIC_API_KEY`).
 
 ---
 

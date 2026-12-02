@@ -12,7 +12,7 @@
 #
 # Redes:
 #   - manubank-borde:   agent + agentgateway   (el agente solo alcanza el gateway)
-#   - manubank-interna: agentgateway + mcp-cuentas + mcp-tarjetas (el agente NO está aquí; sin puerto de host)
+#   - manubank-interna: agentgateway + mcp-cuentas + mcp-tarjetas + mcp-reclamos ([013]; el agente NO está aquí; sin puerto de host)
 #   - manubank-vault:   mcp-cuentas + mcp-tarjetas + tokenizacion + redis ([008]; NI el agente NI el
 #                       gateway están aquí → el vault solo es alcanzable por los MCP, Principio X)
 #   - manubank-observabilidad: agentgateway + jaeger ([011]; el agente NO está aquí → Jaeger no
@@ -72,6 +72,25 @@ services:
       - manubank-interna
       - manubank-vault
 
+  # MCP de Reclamos [013]: publica preparar_reclamo / presentar_reclamo / consultar_reclamos por
+  # streamable-http. Tercer target del gateway. Mismo aislamiento que cuentas/tarjetas: solo
+  # alcanzable por el gateway, sin puerto de host. NO se une a manubank-vault: no tokeniza (el id de
+  # movimiento no es sensible y el número de producto no se expone). ⚠️ SEC-008 (WARNING.MD): la
+  # descripción libre del cliente viaja en claro al contexto del LLM. Solo entorno de prueba.
+  mcp-reclamos:
+    build:
+      context: .
+      dockerfile: src/mcp_reclamos/docker/Dockerfile
+    environment:
+      MANUBANK_MCP_TRANSPORT: streamable-http
+      MANUBANK_MCP_HOST: 0.0.0.0
+      MANUBANK_MCP_PORT: "8000"
+      MANUBANK_CORE_FAKE: "true"
+      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+    # Sin `ports:` a propósito: sin puerto de host; depuración vía `docker exec`.
+    networks:
+      - manubank-interna
+
   # Servicio de tokenización [008] — vault interno. Emite id_ref + mostrar y resuelve para los MCP.
   # Solo en la red privada manubank-vault: NO está en el borde, NO tiene puerto de host y NO es
   # target del Gateway (Principio X). ⚠️ SEC-005: no verifica el token de aplicación (red privada).
@@ -125,6 +144,7 @@ services:
     depends_on:
       - mcp-cuentas
       - mcp-tarjetas
+      - mcp-reclamos
       - jaeger
     networks:
       - manubank-borde

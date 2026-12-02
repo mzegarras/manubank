@@ -12,7 +12,7 @@ import pathlib
 import yaml
 
 _CFG = pathlib.Path("gateway/agentgateway/config.yaml")
-_TARGETS_PERMITIDOS = {"mcp-cuentas", "mcp-tarjetas"}
+_TARGETS_PERMITIDOS = {"mcp-cuentas", "mcp-tarjetas", "mcp-reclamos"}  # [013] +reclamos
 
 
 def _config() -> dict:

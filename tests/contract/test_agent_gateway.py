@@ -78,6 +78,9 @@ def test_envia_credencial_y_destino_unico_es_el_gateway(monkeypatch):
     monkeypatch.setattr(mod, "ClientSession", _SesionFake)
 
     cliente = mod.McpGatewayHttp("http://agentgateway:3000/mcp", app_token="tok-123")
+    # [013] En producción las definiciones ya están memoizadas al construir el agente; aquí se siembra
+    # la resolución de nombre para que `invocar` no vuelva a pedir `tools/list`.
+    cliente._nombre_cache["consultar_cuentas_tool"] = "consultar_cuentas_tool"
     salida = cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt-del-usuario"})
 
     assert salida["resultado"] == "ok"

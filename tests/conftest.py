@@ -14,6 +14,12 @@ from src.mcp_cuentas.handlers.consultar_movimientos import (
     consultar_movimientos_cuenta,
 )
 from src.mcp_cuentas.models import Cuenta, EstadoCuenta, MovimientoCuenta, TipoCuenta
+from src.mcp_reclamos.almacen_tokens import AlmacenTokensEnMemoria
+from src.mcp_reclamos.clients.core_reclamos import CoreReclamosFake
+from src.mcp_reclamos.handlers.consultar_reclamos import consultar_reclamos
+from src.mcp_reclamos.handlers.preparar_reclamo import preparar_reclamo
+from src.mcp_reclamos.handlers.presentar_reclamo import presentar_reclamo
+from src.mcp_reclamos.models import Motivo
 from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake
 from src.mcp_tarjetas.handlers.consultar_movimientos import (
     consultar_movimientos_tarjeta,
@@ -153,6 +159,7 @@ def _definiciones_desde_mcp(mcp) -> list:
 
 _DEFS_CUENTAS: list | None = None
 _DEFS_TARJETAS: list | None = None
+_DEFS_RECLAMOS: list | None = None
 
 
 def definiciones_cuentas() -> list:
@@ -171,6 +178,15 @@ def definiciones_tarjetas() -> list:
 
         _DEFS_TARJETAS = _definiciones_desde_mcp(_mcp_tarjetas)
     return _DEFS_TARJETAS
+
+
+def definiciones_reclamos() -> list:
+    global _DEFS_RECLAMOS
+    if _DEFS_RECLAMOS is None:
+        from src.mcp_reclamos.server import mcp as _mcp_reclamos
+
+        _DEFS_RECLAMOS = _definiciones_desde_mcp(_mcp_reclamos)
+    return _DEFS_RECLAMOS
 
 
 class McpClientFake:
@@ -429,4 +445,115 @@ class McpTarjetasClientFake:
             "total": respuesta.total,
             "hay_mas": respuesta.hay_mas,
             "periodo_asumido": respuesta.periodo_asumido,
+        }
+
+
+# ---------------------------------------------------------------------------
+# [013] Reclamos: core fake, doble del MCP y fixture de datos demo.
+# ---------------------------------------------------------------------------
+
+
+def _folio_secuencial():
+    """Generador determinista de folios para pruebas (RCL-0001, RCL-0002, ...)."""
+    contador = {"n": 0}
+
+    def _gen() -> str:
+        contador["n"] += 1
+        return f"RCL-{contador['n']:04d}"
+
+    return _gen
+
+
+@pytest.fixture
+def core_reclamos_demo(
+    core_demo_movimientos_cuenta, core_demo_movimientos_tarjeta
+) -> CoreReclamosFake:
+    """Core de reclamos en memoria cuyos ids válidos derivan de los movimientos demo [013].
+
+    Así el `id_movimiento` que devuelve `consultar_movimientos_*` es exactamente el que aquí valida
+    la pertenencia, y el flujo preparar→presentar es coherente de extremo a extremo.
+    """
+    ids: dict[str, set[str]] = {}
+    for fake in (core_demo_movimientos_cuenta, core_demo_movimientos_tarjeta):
+        for sub, movs in fake._movimientos.items():
+            ids.setdefault(sub, set()).update(m.id_movimiento for m in movs)
+    return CoreReclamosFake(
+        ids_validos_por_sub=ids,
+        generador_folio=_folio_secuencial(),
+        fecha_actual="2026-12-01",
+    )
+
+
+class McpReclamosClientFake:
+    """Doble del MCP de Reclamos: ejecuta los handlers reales con un core en memoria y un almacén de
+    tokens COMPARTIDO (para que el token emitido al preparar sea válido al presentar). [013]
+    """
+
+    def __init__(self, core: CoreReclamosFake | None = None) -> None:
+        self._core = core if core is not None else CoreReclamosFake()
+        self._almacen = AlmacenTokensEnMemoria()
+
+    def listar_tools(self) -> list:
+        return definiciones_reclamos()
+
+    def invocar(self, nombre_base: str, argumentos: dict) -> dict:
+        if nombre_base == "preparar_reclamo_tool":
+            return self._preparar(**argumentos)
+        if nombre_base == "presentar_reclamo_tool":
+            return self._presentar(**argumentos)
+        if nombre_base == "consultar_reclamos_tool":
+            return self._consultar(**argumentos)
+        raise KeyError(nombre_base)
+
+    def _preparar(
+        self,
+        *,
+        jwt_usuario: str | None = None,
+        id_movimiento: str = "",
+        motivo: str = "otro",
+        descripcion: str = "",
+    ) -> dict:
+        respuesta = preparar_reclamo(
+            jwt_usuario=jwt_usuario,
+            id_movimiento=id_movimiento,
+            motivo=Motivo(motivo),
+            descripcion=descripcion,
+            core=self._core,
+            almacen=self._almacen,
+            jwt_secret=None,
+            jwt_algoritmo="HS256",
+            ahora=AHORA,
+        )
+        return {
+            "resultado": respuesta.resultado,
+            "detalle": respuesta.detalle,
+            "token_confirmacion": respuesta.token_confirmacion,
+        }
+
+    def _presentar(
+        self, *, jwt_usuario: str | None = None, token_confirmacion: str | None = None
+    ) -> dict:
+        respuesta = presentar_reclamo(
+            jwt_usuario=jwt_usuario,
+            token_confirmacion=token_confirmacion,
+            core=self._core,
+            almacen=self._almacen,
+            jwt_secret=None,
+            jwt_algoritmo="HS256",
+            ahora=AHORA,
+        )
+        return {"resultado": respuesta.resultado, "comprobante": respuesta.comprobante}
+
+    def _consultar(self, *, jwt_usuario: str | None = None, folio: str | None = None) -> dict:
+        respuesta = consultar_reclamos(
+            jwt_usuario=jwt_usuario,
+            folio=folio,
+            core=self._core,
+            jwt_secret=None,
+            jwt_algoritmo="HS256",
+            ahora=AHORA,
+        )
+        return {
+            "resultado": respuesta.resultado,
+            "reclamos": [r.model_dump(mode="json") for r in respuesta.reclamos],
         }

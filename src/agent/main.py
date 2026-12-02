@@ -91,12 +91,11 @@ def _construir_agente_demo():
     # [012] Un ÚNICO cliente genérico del gateway sirve todas las capacidades (multi-target tras la
     # misma URL); el agente no conoce la dirección interna de ningún MCP. Credencial de aplicación
     # agente→gateway (frontera de confianza, FR-011).
-    cliente = McpGatewayHttp(
-        url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id
-    )
+    cliente = McpGatewayHttp(url_mcp, app_token=config.gateway_app_token, conversacion_id=conv_id)
     return construir_agente(
         cliente_cuentas=cliente,
         cliente_tarjetas=cliente,
+        cliente_reclamos=cliente,  # [013] el cliente genérico sirve también el MCP de reclamos
         jwt_usuario=jwt_usuario,
         config=config,
     )

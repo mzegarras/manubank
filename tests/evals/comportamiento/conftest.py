@@ -41,10 +41,11 @@ def responder_factory():
     Útil para escenarios con clientes a medida (p. ej. un origen que falla, US5).
     """
 
-    def _make(cliente_cuentas, cliente_tarjetas, *, jwt_usuario):
+    def _make(cliente_cuentas, cliente_tarjetas, *, jwt_usuario, cliente_reclamos=None):
         agente = construir_agente(
             cliente_cuentas=cliente_cuentas,
             cliente_tarjetas=cliente_tarjetas,
+            cliente_reclamos=cliente_reclamos,  # [013] opcional; si None, sin tools de reclamos
             jwt_usuario=jwt_usuario,
         )
 

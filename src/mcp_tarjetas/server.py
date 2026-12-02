@@ -147,9 +147,10 @@ def consultar_movimientos_tarjeta_tool(
     futuros. Úsala para movimientos/consumos/actividad de tarjeta; para cuentas usa la herramienta de
     movimientos de cuenta.
 
-    Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por movimiento, fecha, hora, glosa,
-    moneda, importe (negativo = cargo, positivo = abono) y saldo resultante, y `datos.periodo` el mes
-    consultado. `estado` puede ser: `ok`, `sin_movimientos`, `periodo_invalido` (mes futuro o inválido),
+    Devuelve `{estado, mensaje, datos}`: `datos.movimientos` lista, por movimiento, `id_movimiento`
+    (referencia no sensible del movimiento; úsala si el cliente quiere reclamar ese movimiento), fecha,
+    hora, glosa, moneda, importe (negativo = cargo, positivo = abono) y saldo resultante, y
+    `datos.periodo` el mes consultado. `estado` puede ser: `ok`, `sin_movimientos`, `periodo_invalido` (mes futuro o inválido),
     `no_pertenece` (la tarjeta referida no es del cliente o la referencia ya no es válida),
     `no_autenticado` o `error_origen`. Si el estado es `no_pertenece`, la referencia pudo caducar: vuelve
     a consultar las tarjetas para obtener una fresca. Devuelve como máximo los 10 movimientos más recientes

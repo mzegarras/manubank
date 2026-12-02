@@ -43,6 +43,8 @@ Resultado = Literal[
     "error_origen",
     "periodo_invalido",
     "token_invalido",  # [008] resolución de un id_ref inválido/expirado/ajeno (neutro, sin revelar causa)
+    "reclamo_creado",  # [013] se registró un reclamo (primera operación con efecto)
+    "sin_reclamos",  # [013] el cliente no tiene reclamos registrados
 ]
 
 
@@ -56,6 +58,9 @@ class RegistroAuditoria:
     num_items: int  # conteo de ítems devueltos (cuentas/tarjetas/movimientos), nunca los datos
     periodo: str | None = (
         None  # [004] YYYY-MM del periodo consultado; None en 001/003 y cuando no aplica
+    )
+    referencia: str | None = (
+        None  # [013] folio del reclamo creado (identificador de negocio, NO PII); None si no aplica
     )
 
 
@@ -72,11 +77,14 @@ def registrar(
     num_items: int,
     timestamp: str,
     periodo: str | None = None,
+    referencia: str | None = None,
 ) -> RegistroAuditoria:
     """Construye y emite un RegistroAuditoria. `timestamp` se inyecta (ISO-8601) para ser testeable.
 
     `periodo` (YYYY-MM, no sensible) es opcional [004]: lo usan las consultas de movimientos; las de
-    001/003 lo omiten y queda `None`.
+    001/003 lo omiten y queda `None`. `referencia` (folio de un reclamo, no PII) es opcional [013]: la
+    usa la creación de reclamos para dejar auditable qué se ejecutó (Principio VIII); nunca un dato
+    sensible (número de producto, glosa, descripción ni el `sub`).
     """
     registro = RegistroAuditoria(
         sub_ref=_ref_sub(contexto.sub) if contexto else "sub_anon",
@@ -86,6 +94,7 @@ def registrar(
         resultado=resultado,
         num_items=num_items,
         periodo=periodo,
+        referencia=referencia,
     )
     _logger.info("auditoria %s", json.dumps(asdict(registro), ensure_ascii=False))
     return registro

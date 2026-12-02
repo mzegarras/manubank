@@ -21,6 +21,9 @@ class Config:
     mcp_gateway_url: str
     core_cuentas_url: str
     core_tarjetas_url: str
+    # [013] Core de reclamos (HTTP real) y vida del token de confirmación (dos pasos, Principio VIII).
+    core_reclamos_url: str
+    reclamo_token_ttl_segundos: int
     # Credencial de aplicación que el agente presenta al gateway (frontera de confianza,
     # FR-011). Distinta e independiente del JWT de usuario. Secreto: por entorno, no en código.
     gateway_app_token: str | None
@@ -58,6 +61,8 @@ def cargar_config() -> Config:
         mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:3000/mcp"),
         core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9000"),
         core_tarjetas_url=os.getenv("MANUBANK_CORE_TARJETAS_URL", "http://localhost:9001"),
+        core_reclamos_url=os.getenv("MANUBANK_CORE_RECLAMOS_URL", "http://localhost:9003"),
+        reclamo_token_ttl_segundos=int(os.getenv("MANUBANK_RECLAMO_TOKEN_TTL_SEGUNDOS", "600")),
         gateway_app_token=os.getenv("MANUBANK_GATEWAY_APP_TOKEN"),
         jwt_secret=os.getenv("MANUBANK_JWT_SECRET"),
         jwt_algoritmo=os.getenv("MANUBANK_JWT_ALG", "HS256"),

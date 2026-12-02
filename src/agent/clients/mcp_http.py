@@ -34,11 +34,25 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 
 from src.agent.clients.definicion import DefinicionTool
-from src.agent.clients.resolucion import resolver_nombre_tool
 
 
 class _OrigenMcpError(Exception):
     """[011] El MCP señaló un fallo de origen a nivel de protocolo (isError) — D-ERR / INV-A9."""
+
+
+def _emparejar_nombre(nombres: list[str], base: str) -> str:
+    """Elige el nombre publicado por el gateway que corresponde a `base`, tolerando el prefijo del
+    target. Misma lógica que `resolucion.resolver_nombre_tool`, pero sobre una lista ya obtenida (sin
+    volver a pedir `tools/list`)."""
+    if base in nombres:  # 1) exacto (target único, sin prefijo)
+        return base
+    for nombre in nombres:  # 2) prefijado por target: '<target><sep><base>'
+        if nombre.endswith(base):
+            return nombre
+    for nombre in nombres:  # 3) último recurso: subcadena
+        if base in nombre:
+            return nombre
+    return base  # 4) no se encontró: el gateway responderá el error correspondiente
 
 
 class McpGatewayHttp:
@@ -53,6 +67,9 @@ class McpGatewayHttp:
         self._conversacion_id = conversacion_id
         # [012] Memoiza las definiciones de `tools/list` por instancia (se consultan una vez).
         self._defs_cache: list[DefinicionTool] | None = None
+        # [013] Memoiza la resolución nombre_base → nombre publicado por el gateway, para NO volver a
+        # pedir `tools/list` en cada invocación (la resolución es estable mientras viva el cliente).
+        self._nombre_cache: dict[str, str] = {}
 
     def listar_tools(self) -> list[DefinicionTool]:
         """Definiciones de las tools publicadas por el gateway (memoizado). Propaga si falla."""
@@ -63,11 +80,21 @@ class McpGatewayHttp:
     def invocar(self, nombre_base: str, argumentos: dict[str, Any]) -> dict[str, Any]:
         """Ejecuta la tool cuyo nombre publicado termina en `nombre_base`. Fallo ⇒ error_origen."""
         try:
-            return asyncio.run(self._llamar(nombre_base, argumentos))
+            # [013] Resuelve el nombre publicado una sola vez (memoizado) usando las definiciones ya
+            # obtenidas; así la invocación NO vuelve a pedir `tools/list` al gateway.
+            nombre_tool = self._nombre_publicado(nombre_base)
+            return asyncio.run(self._llamar(nombre_tool, argumentos))
         except Exception:  # noqa: BLE001 — cualquier fallo de transporte/origen (gateway caído, no
             # listo, credencial rechazada o isError) se mapea a fallo de origen (FR-008); no se
             # propaga ni se filtra el detalle técnico.
             return {"resultado": "error_origen"}
+
+    def _nombre_publicado(self, nombre_base: str) -> str:
+        """Nombre real publicado por el gateway para `nombre_base` (memoizado, sin red extra)."""
+        if nombre_base not in self._nombre_cache:
+            nombres = [d.name for d in self.listar_tools()]  # memoizado por `_defs_cache`
+            self._nombre_cache[nombre_base] = _emparejar_nombre(nombres, nombre_base)
+        return self._nombre_cache[nombre_base]
 
     async def _listar(self) -> list[DefinicionTool]:
         http_client = self._http_client()
@@ -92,7 +119,7 @@ class McpGatewayHttp:
                 with contextlib.suppress(Exception):
                     await http_client.aclose()
 
-    async def _llamar(self, nombre_base: str, argumentos: dict) -> dict:
+    async def _llamar(self, nombre_tool: str, argumentos: dict) -> dict:
         http_client = self._http_client()
         try:
             async with (
@@ -100,8 +127,7 @@ class McpGatewayHttp:
                 ClientSession(read, write) as session,
             ):
                 await session.initialize()
-                # El gateway multi-target puede prefijar el nombre; se resuelve el real.
-                nombre_tool = await resolver_nombre_tool(session, nombre_base)
+                # [013] El nombre ya viene resuelto (memoizado en `invocar`): no se pide `tools/list`.
                 resultado = await session.call_tool(nombre_tool, argumentos)
                 # [011] D-ERR: fallo de origen señalado como isError → se trata como error_origen.
                 if getattr(resultado, "isError", False):

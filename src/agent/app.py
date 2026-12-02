@@ -20,7 +20,10 @@ from src.agent.tools.consultar_movimientos_cuenta import (
 from src.agent.tools.consultar_movimientos_tarjeta import (
     construir_tool as construir_tool_movimientos_tarjeta,
 )
+from src.agent.tools.consultar_reclamos import construir_tool as construir_tool_consultar_reclamos
 from src.agent.tools.consultar_tarjetas import construir_tool as construir_tool_tarjetas
+from src.agent.tools.preparar_reclamo import construir_tool as construir_tool_preparar_reclamo
+from src.agent.tools.presentar_reclamo import construir_tool as construir_tool_presentar_reclamo
 from src.shared.config import Config, cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
 
@@ -69,6 +72,7 @@ def construir_agente(
     *,
     cliente_cuentas: ClienteMcp,
     cliente_tarjetas: ClienteMcp,
+    cliente_reclamos: ClienteMcp | None = None,
     jwt_usuario: str | None,
     config: Config | None = None,
 ):
@@ -92,5 +96,15 @@ def construir_agente(
         construir_tool_movimientos_cuenta(cliente_cuentas, jwt_usuario=jwt_usuario),
         construir_tool_movimientos_tarjeta(cliente_tarjetas, jwt_usuario=jwt_usuario),
     ]
+
+    # [013] Reclamos: tres tools (preparar/presentar/consultar) servidas por el MCP de reclamos. Con
+    # el cliente genérico del gateway ([012]) es el mismo que el resto; en pruebas se inyecta un doble
+    # dedicado. Si no se provee, el agente no expone la capacidad (compatibilidad con llamadas previas).
+    if cliente_reclamos is not None:
+        tools += [
+            construir_tool_preparar_reclamo(cliente_reclamos, jwt_usuario=jwt_usuario),
+            construir_tool_presentar_reclamo(cliente_reclamos, jwt_usuario=jwt_usuario),
+            construir_tool_consultar_reclamos(cliente_reclamos, jwt_usuario=jwt_usuario),
+        ]
 
     return create_agent(llm, tools, system_prompt=SYSTEM_PROMPT)

@@ -28,11 +28,12 @@ def test_targets_son_capacidades_del_agente():
     targets = mcp["targets"]
     nombres = {t["name"] for t in targets}
     hosts = {t["mcp"]["host"] for t in targets}
-    # Capacidades destinadas al agente: cuentas (001) y tarjetas (003).
-    assert nombres == {"mcp-cuentas", "mcp-tarjetas"}
+    # Capacidades destinadas al agente: cuentas (001), tarjetas (003) y reclamos (013).
+    assert nombres == {"mcp-cuentas", "mcp-tarjetas", "mcp-reclamos"}
     assert hosts == {
         "http://mcp-cuentas:8000/mcp",
         "http://mcp-tarjetas:8000/mcp",
+        "http://mcp-reclamos:8000/mcp",
     }
 
 
@@ -44,10 +45,11 @@ def test_no_publica_servicios_internos():
     for host in hosts:
         assert "tokeniz" not in host
         assert "core" not in host
-    # Solo se publican capacidades del agente (cuentas y tarjetas), nada interno.
+    # Solo se publican capacidades del agente (cuentas, tarjetas y reclamos), nada interno.
     assert set(hosts) == {
         "http://mcp-cuentas:8000/mcp",
         "http://mcp-tarjetas:8000/mcp",
+        "http://mcp-reclamos:8000/mcp",
     }
 
 
