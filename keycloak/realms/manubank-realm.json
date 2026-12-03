@@ -7,34 +7,108 @@
     {
       "name": "tokens:cuenta:emitir",
       "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
     },
     {
       "name": "tokens:cuenta:resolver",
       "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
     },
     {
       "name": "tokens:tarjeta:emitir",
       "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
     },
     {
       "name": "tokens:tarjeta:resolver",
       "protocol": "openid-connect",
-      "attributes": {
-        "include.in.token.scope": "true",
-        "display.on.consent.screen": "false"
-      }
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "cuentas:leer",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "cuentas:movimientos:leer",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "tarjetas:leer",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "tarjetas:movimientos:leer",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "reclamos:preparar",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "reclamos:presentar",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "reclamos:leer",
+      "protocol": "openid-connect",
+      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+    },
+    {
+      "name": "aud-mcp-cuentas",
+      "protocol": "openid-connect",
+      "attributes": { "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        {
+          "name": "aud-mcp-cuentas",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-mcp-cuentas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "aud-mcp-tarjetas",
+      "protocol": "openid-connect",
+      "attributes": { "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        {
+          "name": "aud-mcp-tarjetas",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-mcp-tarjetas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "aud-mcp-reclamos",
+      "protocol": "openid-connect",
+      "attributes": { "display.on.consent.screen": "false" },
+      "protocolMappers": [
+        {
+          "name": "aud-mcp-reclamos",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-mcp-reclamos",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -67,17 +141,21 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-gateway-prueba",
-      "protocolMappers": [
-        {
-          "name": "aud-mcp",
-          "protocol": "openid-connect",
-          "protocolMapper": "oidc-audience-mapper",
-          "config": {
-            "included.custom.audience": "manubank-mcp",
-            "access.token.claim": "true",
-            "id.token.claim": "false"
-          }
-        }
+      "attributes": {
+        "standard.token.exchange.enabled": "true",
+        "standard.token.exchange.enableRefreshRequestedTokenType": "NO"
+      },
+      "optionalClientScopes": [
+        "aud-mcp-cuentas",
+        "aud-mcp-tarjetas",
+        "aud-mcp-reclamos",
+        "cuentas:leer",
+        "cuentas:movimientos:leer",
+        "tarjetas:leer",
+        "tarjetas:movimientos:leer",
+        "reclamos:preparar",
+        "reclamos:presentar",
+        "reclamos:leer"
       ]
     },
     {
@@ -88,10 +166,8 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-cuentas-prueba",
-      "defaultClientScopes": [
-        "tokens:cuenta:emitir",
-        "tokens:cuenta:resolver"
-      ],
+      "attributes": { "standard.token.exchange.enabled": "true" },
+      "optionalClientScopes": ["tokens:cuenta:emitir", "tokens:cuenta:resolver"],
       "protocolMappers": [
         {
           "name": "aud-vault",
@@ -113,10 +189,8 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-tarjetas-prueba",
-      "defaultClientScopes": [
-        "tokens:tarjeta:emitir",
-        "tokens:tarjeta:resolver"
-      ],
+      "attributes": { "standard.token.exchange.enabled": "true" },
+      "optionalClientScopes": ["tokens:tarjeta:emitir", "tokens:tarjeta:resolver"],
       "protocolMappers": [
         {
           "name": "aud-vault",
@@ -140,11 +214,11 @@
       "secret": "secreto-mcp-reclamos-prueba",
       "protocolMappers": [
         {
-          "name": "aud-mcp",
+          "name": "aud-mcp-reclamos",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "manubank-mcp",
+            "included.custom.audience": "manubank-mcp-reclamos",
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
@@ -163,17 +237,14 @@
           "name": "sub",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-sub-mapper",
-          "config": {
-            "access.token.claim": "true",
-            "introspection.token.claim": "true"
-          }
+          "config": { "access.token.claim": "true", "introspection.token.claim": "true" }
         },
         {
-          "name": "aud-manubank",
+          "name": "aud-gateway",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "manubank",
+            "included.custom.audience": "manubank-gateway",
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
@@ -202,18 +273,8 @@
       "email": "cli-001@prueba.local",
       "firstName": "Cliente",
       "lastName": "Uno",
-      "attributes": {
-        "conversacionId": [
-          "conv-demo-1"
-        ]
-      },
-      "credentials": [
-        {
-          "type": "password",
-          "value": "prueba",
-          "temporary": false
-        }
-      ]
+      "attributes": { "conversacionId": ["conv-demo-1"] },
+      "credentials": [{ "type": "password", "value": "prueba", "temporary": false }]
     }
   ]
 }

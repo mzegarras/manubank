@@ -22,6 +22,7 @@ _CAMPOS_NEUTROS = {
     "num_items",
     "periodo",
     "referencia",  # [013] folio del reclamo (identificador de negocio, NO PII)
+    "capacidad",  # [018] scope/capacidad del intento (p. ej. "cuentas:leer"), NO PII
 }
 _CAMPOS_PROHIBIDOS = (
     "numero",

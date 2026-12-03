@@ -28,8 +28,10 @@ from src.mcp_reclamos.handlers.consultar_reclamos import consultar_reclamos
 from src.mcp_reclamos.handlers.preparar_reclamo import preparar_reclamo
 from src.mcp_reclamos.handlers.presentar_reclamo import presentar_reclamo
 from src.mcp_reclamos.models import Motivo
+from src.shared import auditoria
 from src.shared.config import cargar_config
-from src.shared.seguridad.verificacion import verificador_desde_config
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 
 _config = cargar_config()
 
@@ -79,6 +81,31 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
+def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+    """[018] US1: verificación resource-server (`aud`=este MCP + `scope`) del token delegado ANTES
+    de la lógica (INV-M1..M3). Gated por config: sin `app_token_audience` (modo prueba sin OBO) no
+    se exige. Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
+    """
+    aud = _config.app_token_audience
+    if aud is None:
+        return None
+    try:
+        validar_credencial(
+            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+        )
+        return None
+    except ContextoInvalido:
+        auditoria.registrar(
+            contexto=None,
+            operacion=operacion,
+            resultado="no_autenticado",
+            num_items=0,
+            timestamp=datetime.now(UTC).isoformat(),
+            capacidad=scope,
+        )
+        return "no_autenticado"
+
+
 # [012] jwt_usuario: JWT firmado propagado por el Gateway; no se documenta en el docstring y el agente
 # lo excluye del schema visible (Principio IV).
 @mcp.tool()
@@ -123,6 +150,8 @@ def preparar_reclamo_tool(
     `no_autenticado` o `error_origen`. Muestra el detalle al cliente y pide su confirmación explícita;
     no presentes el reclamo sin ella.
     """
+    if _verificar_acceso(jwt_usuario, operacion="preparar_reclamo", scope="reclamos:preparar"):
+        return {"resultado": "no_autenticado", "detalle": None, "token_confirmacion": None}
     respuesta = preparar_reclamo(
         jwt_usuario=jwt_usuario,
         id_movimiento=id_movimiento,
@@ -167,6 +196,8 @@ def presentar_reclamo_tool(
     vuelve a prepararlo), `no_autenticado` o `error_origen`. Repetir la llamada con la misma referencia
     no crea un segundo reclamo: devuelve el mismo folio.
     """
+    if _verificar_acceso(jwt_usuario, operacion="presentar_reclamo", scope="reclamos:presentar"):
+        return {"resultado": "no_autenticado", "comprobante": None}
     respuesta = presentar_reclamo(
         jwt_usuario=jwt_usuario,
         token_confirmacion=token_confirmacion,
@@ -207,6 +238,8 @@ def consultar_reclamos_tool(
     `estado` puede ser: `ok`, `sin_reclamos` (no tiene reclamos), `no_pertenece` (el folio indicado no
     es del cliente o no existe), `no_autenticado` o `error_origen`.
     """
+    if _verificar_acceso(jwt_usuario, operacion="consultar_reclamos", scope="reclamos:leer"):
+        return {"resultado": "no_autenticado", "reclamos": []}
     respuesta = consultar_reclamos(
         jwt_usuario=jwt_usuario,
         folio=folio,

@@ -62,6 +62,9 @@ class RegistroAuditoria:
     referencia: str | None = (
         None  # [013] folio del reclamo creado (identificador de negocio, NO PII); None si no aplica
     )
+    capacidad: str | None = (
+        None  # [018] scope/capacidad del intento (p. ej. "cuentas:leer"); NO PII. None si no aplica
+    )
 
 
 def _ref_sub(sub: str) -> str:
@@ -78,6 +81,7 @@ def registrar(
     timestamp: str,
     periodo: str | None = None,
     referencia: str | None = None,
+    capacidad: str | None = None,
 ) -> RegistroAuditoria:
     """Construye y emite un RegistroAuditoria. `timestamp` se inyecta (ISO-8601) para ser testeable.
 
@@ -95,6 +99,7 @@ def registrar(
         num_items=num_items,
         periodo=periodo,
         referencia=referencia,
+        capacidad=capacidad,
     )
     _logger.info("auditoria %s", json.dumps(asdict(registro), ensure_ascii=False))
     return registro

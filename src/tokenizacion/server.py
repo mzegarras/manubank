@@ -9,9 +9,10 @@ Servicio INTERNO: solo alcanzable por red privada desde los MCP registrados; NUN
 MCP Gateway (Principio X). La identidad viaja en `X-User-Token` (JWT), nunca en el body (FR-016); el
 scope viaja en el token de aplicación (`Authorization: Bearer`).
 
-⚠️ SEC-005 (ver WARNING.MD): en entorno de prueba el token de aplicación NO se verifica
-criptográficamente (no hay authorization server); la autorización por scope solo se aplica si el
-token trae claim `scope`. El aislamiento recae en la red privada `manubank-vault` (análogo a SEC-002).
+SEC-005 CERRADA por [018]: en modo OBO (`MANUBANK_APP_TOKEN_AUDIENCE` seteada, p. ej.
+`manubank-vault`) el app-token delegado se verifica (firma + `aud`) y se EXIGE el scope de tipo
+(fin del modo relajado). Sin esa config (ruta de prueba offline) se conserva el modo relajado
+apoyado en la red privada `manubank-vault` (análogo al legado de SEC-002). Ver WARNING.MD → SEC-005.
 """
 
 from __future__ import annotations
@@ -84,10 +85,54 @@ def _scopes(authorization: str | None) -> set[str] | None:
     return None
 
 
+def _estricto() -> bool:
+    """[018] OBO activo: hay audiencia de app-token esperada (p. ej. manubank-vault) ⇒ se verifica el
+    app-token y se EXIGE scope (fin del modo relajado, SEC-005). Sin ella (prueba) ⇒ modo relajado.
+    """
+    return _config.app_token_audience is not None
+
+
+_verif_app_cache = None
+
+
+def _verificador_app():
+    # [018] Verificador del APP-TOKEN entrante con audiencia del vault (distinta del user token).
+    global _verif_app_cache
+    if _verif_app_cache is None:
+        from src.shared.seguridad.verificacion import verificador_desde_config
+
+        _verif_app_cache = verificador_desde_config(_config, audiencia=_config.app_token_audience)
+    return _verif_app_cache
+
+
+def _verificar_app_token(authorization: str | None) -> set[str] | None:
+    """[018] INV-V1: en modo estricto verifica el app-token delegado (firma + `aud=manubank-vault`) y
+    devuelve sus scopes (conjunto, posiblemente vacío). En modo relajado devuelve `_scopes()` (puede
+    ser None). Rechazo ⇒ 401."""
+    if not _estricto():
+        return _scopes(authorization)
+    from src.shared.seguridad.contexto import ContextoInvalido as _CtxInv
+    from src.shared.seguridad.verificacion import claims_de_token, validar_credencial
+
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="APP_TOKEN_REQUERIDO")
+    token = authorization.split(" ", 1)[1]
+    try:
+        validar_credencial(
+            token, verificador=_verificador_app(), audiencia=_config.app_token_audience
+        )
+    except _CtxInv as exc:
+        raise HTTPException(status_code=401, detail="APP_TOKEN_INVALIDO") from exc
+    bruto = claims_de_token(token).get("scope") or ""
+    return set(bruto.split())
+
+
 def _exigir_scope(scopes: set[str] | None, tipo: str, accion: str) -> None:
-    # Relajado (SEC-005): si el token no declara scopes, se confía en el aislamiento de red.
+    # [018] INV-V2: en estricto, scope ausente/insuficiente ⇒ 403 (fin del modo relajado SEC-005).
     if scopes is None:
-        return
+        if _estricto():
+            raise HTTPException(status_code=403, detail="SCOPE_REQUERIDO")
+        return  # relajado (prueba sin OBO): se confía en el aislamiento de red
     if not tiene_scope(scopes, tipo, accion):
         raise HTTPException(status_code=403, detail="SCOPE_INSUFICIENTE")
 
@@ -99,7 +144,7 @@ def emitir_tokens(
     authorization: str | None = Header(default=None),
 ) -> RespuestaEmitir:
     contexto = _contexto(x_user_token)
-    scopes = _scopes(authorization)
+    scopes = _verificar_app_token(authorization)
     for item in solicitud.items:
         _exigir_scope(scopes, item.type, "emitir")
     items = [EntradaTok(ref=i.ref, tipo=i.type, valor=i.value) for i in solicitud.items]
@@ -120,7 +165,7 @@ def resolver_tokens(
     authorization: str | None = Header(default=None),
 ) -> RespuestaResolver:
     contexto = _contexto(x_user_token)
-    _exigir_scope(_scopes(authorization), solicitud.type, "resolver")
+    _exigir_scope(_verificar_app_token(authorization), solicitud.type, "resolver")
     try:
         resultado = _vault.resolver(
             contexto=contexto, id_refs=solicitud.tokens, ahora=datetime.now(UTC)

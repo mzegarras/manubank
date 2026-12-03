@@ -97,7 +97,7 @@ descartada). El gate volverá a estado limpio cuando se cierre SEC-001.
 ## SEC-002 — Tramo gateway→MCP sin token de aplicación (defensa por aislamiento de red)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** por `018-app-token-gateway-mcp` (2026-12-03). Ver *Nota de cierre [018]*.
 - **Fecha de registro**: 2026-11-29
 - **Feature / módulo**: `002-gateway-agentgateway`
 - **Principio incumplido**: X — Frontera de confianza del Gateway (parcial: el tramo gateway→MCP de
@@ -149,6 +149,19 @@ y el **backend-auth gateway→MCP** + **middleware de verificación** en los MCP
 app-token verificable). El **mTLS** entre servicios sigue fuera de alcance. Por tanto SEC-002
 **permanece abierta** hasta completar esos tramos; `017` deja el realm, el verificador y el proveedor
 listos para cerrarla.
+
+**Nota de cierre [018] — `018-app-token-gateway-mcp`**: se adopta la **delegación OBO /
+token-exchange** (Principio X v2.0.0). El gateway valida el JWT de usuario (política route-level,
+`aud=manubank-gateway`, cabecera `x-user-authorization`) y, **por target**, canjea (RFC 8693) un
+**token delegado** `aud=manubank-mcp-{cuentas|tarjetas|reclamos}` + scope de capacidad + `act`. Cada
+MCP lo verifica como **resource server** (`aud`=sí mismo + scope) **antes** de la lógica, fail-closed
+(middleware `_verificar_acceso`, helper transversal `validar_credencial`). Un token de un MCP **no**
+sirve en otro (mínimo privilegio por salto, anti passthrough). Tests objetivo:
+`tests/integration/test_sec002_datos_en_claro.py`, `tests/contract/test_mcp_resource_server.py`,
+`tests/contract/test_gateway_config_obo.py`. **Pendiente de integración (no de diseño)**: el
+transporte del JWT de usuario por cabecera en el **agente** choca con la sesión persistente
+identidad-agnóstica de `[014]`; queda como trabajo de cableado validado en el stack vivo (quickstart),
+no en la suite offline. El **mTLS** sigue fuera de alcance.
 
 ---
 
@@ -325,7 +338,7 @@ feature. Pendiente para cerrar SEC-004: **tokenizar la salida** de movimientos (
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** por `018-app-token-gateway-mcp` (2026-12-03). Ver *Nota de cierre [018]*.
 - **Fecha de registro**: 2026-11-29
 - **Feature / módulo**: `008-tokenizacion-pii`
 - **Principio incumplido**: X — Frontera de confianza del Gateway (parcial, en la autenticación
@@ -369,6 +382,14 @@ que `TokenizacionHttp` obtenga el token vía `ProveedorTokenServicio` y que el v
 app-token (JWKS, `aud=manubank-vault`) y **exija el scope** (eliminar la rama relajada `scopes None ⇒
 permitido`). Más mTLS (fuera de alcance). SEC-005 **permanece abierta** hasta cablear esos pasos; el
 realm con los scopes y el verificador ya existen.
+
+**Nota de cierre [018] — `018-app-token-gateway-mcp`**: el vault **verifica** el app-token delegado
+entrante (`aud=manubank-vault`, firma/`iss`/`exp` vía el verificador transversal) y **exige el scope
+de tipo** (`tokens:{tipo}:{emitir|resolver}`), **eliminando la rama relajada** (`scopes None ⇒ 403` en
+modo estricto, gated por `MANUBANK_APP_TOKEN_AUDIENCE`). El MCP obtiene ese token por **canje
+encadenado** (`ProveedorTokenDelegado`/`TokenExchangeHttp`, `act`=gateway→mcp) antes de llamar al
+vault; fallo del canje ⇒ `error_origen`, nunca número en claro. Test objetivo:
+`tests/integration/test_sec005_scope_vault.py`. El **mTLS** sigue fuera de alcance.
 
 ## SEC-006 — UI de Jaeger expuesta al host sin autenticación (solo entorno de prueba)
 
@@ -651,6 +672,37 @@ del repo, TLS) junto con el cierre de SEC-002/SEC-005 (mTLS entre servicios).
 
 **Detección / verificación**: Revisión del `docker-compose.yml` (`keycloak` publica `8080`, usa
 `start-dev`) y del realm export (secretos/usuario de prueba en claro).
+
+---
+
+## SEC-013 — Dependencia de features *preview* de Keycloak para la delegación OBO (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-03
+- **Feature / módulo**: `018-app-token-gateway-mcp`
+- **Principio afectado**: X — Frontera de confianza del Gateway (la delegación que lo implementa se
+  apoya en features aún no GA).
+
+**Descripción**: La delegación OBO del Principio X v2.0.0 exige **cadena de actor** (`act`) y
+**downscoping por capacidad** en el token-exchange. En Keycloak, el token-exchange estándar V2 (RFC
+8693) es GA desde 26.2, pero la **delegación con `act`** y los **parameterized-scopes** son **preview**
+(features `token-exchange-delegation` + `parameterized-scopes`, 26.8). El compose arranca Keycloak
+26.8 con esos flags preview en ruta crítica de seguridad.
+
+**Impacto**: Las features preview pueden cambiar de contrato o tener bordes no endurecidos entre
+versiones. Solo entorno de prueba. No afecta la verificación resource-server en los MCP/vault (esa es
+código propio, verificada offline), sino la **emisión** de los tokens delegados en el STS.
+
+**Condición de uso**: Aceptable en entorno de prueba. Para producción: fijar a la versión donde `act`
+y parameterized-scopes sean **GA**, y endurecer las Client Policies que acotan qué scopes/audiencias
+puede obtener cada requester (gateway, mcp-*).
+
+**Remediación comprometida**: Migrar a versión GA de las features cuando estén disponibles; revisar
+Client Policies de escalada de scope; cierre conjunto con el endurecimiento de SEC-012.
+
+**Detección / verificación**: Revisión del `docker-compose.yml` (`keycloak` arranca con
+`--features=token-exchange-delegation,parameterized-scopes`).
 
 ---
 

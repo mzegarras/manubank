@@ -66,10 +66,23 @@ mcp:
   statefulMode: stateless
   policies:
     # Autenticación de borde (agente→gateway): una credencial válida DEBE estar presente.
+    # [018] INV-G2: el app-token de servicio del agente SIGUE en `Authorization` (no se elimina).
     apiKey:
       mode: strict
       keys:
         - key: "$MANUBANK_GATEWAY_API_KEY"
+    # [018] INV-G1: validación route-level del JWT de USUARIO (subject token del canje OBO), leído de
+    # la cabecera dedicada `x-user-authorization` (NO de `Authorization`, reservado al app-token).
+    # Rechaza tokens inválidos/ajenos ANTES de llamar al token endpoint (guard anti-amplificación).
+    # La forma exacta del bloque se valida contra agentgateway al desplegar (quickstart); el contrato
+    # estructural lo fija tests/contract/test_gateway_config_obo.py.
+    jwtAuth:
+      header: x-user-authorization
+      issuer: "$MANUBANK_OIDC_ISSUER"
+      audiences:
+        - manubank-gateway
+      jwks:
+        url: "$MANUBANK_OIDC_JWKS_URL"
     cors:
       allowOrigins:
         - "*"
@@ -82,16 +95,52 @@ mcp:
   # Targets: MCP de Cuentas y MCP de Tarjetas (003), alcanzables solo por la red interna de
   # Docker. Añadir una capacidad = añadir un target aquí; el agente sigue apuntando solo al
   # gateway y no conoce la dirección interna de ningún MCP (002 FR-010 / 003 FR-014).
+  # [018] INV-G3/G4: cada target canjea (token-exchange RFC 8693) el JWT de usuario por un token
+  # delegado LIGADO a la audiencia de ESE MCP y reducido a sus capacidades, con cadena de actor
+  # (`actorToken` → `act`=gateway). El subject token se lee de `x-user-authorization`; el token
+  # resultante se adjunta al backend en `Authorization`. Un token de un MCP NO sirve en otro
+  # (mínimo privilegio por salto). El `clientAuth` es el del cliente `gateway-manubank` (requester).
+  # La forma exacta (`backendAuth.oauthTokenExchange`) se valida contra agentgateway al desplegar.
   targets:
     - name: mcp-cuentas
       mcp:
         # Sin barra final a propósito: este MCP server sirve en /mcp y /mcp/ responde 307.
         host: http://mcp-cuentas:8000/mcp
+      backendAuth:
+        oauthTokenExchange:
+          grantType: tokenExchange
+          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
+          subjectToken: { header: x-user-authorization }
+          clientAuth:
+            clientId: gateway-manubank
+            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+          audiences: [manubank-mcp-cuentas]
+          scopes: [cuentas:leer, cuentas:movimientos:leer]
     - name: mcp-tarjetas
       mcp:
         host: http://mcp-tarjetas:8000/mcp
+      backendAuth:
+        oauthTokenExchange:
+          grantType: tokenExchange
+          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
+          subjectToken: { header: x-user-authorization }
+          clientAuth:
+            clientId: gateway-manubank
+            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+          audiences: [manubank-mcp-tarjetas]
+          scopes: [tarjetas:leer, tarjetas:movimientos:leer]
     # [013] MCP de Reclamos: tercer target (presentar/consultar reclamos). Mismo aislamiento de red
     # que el resto; el agente sigue apuntando solo al gateway. No usa el vault.
     - name: mcp-reclamos
       mcp:
         host: http://mcp-reclamos:8000/mcp
+      backendAuth:
+        oauthTokenExchange:
+          grantType: tokenExchange
+          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
+          subjectToken: { header: x-user-authorization }
+          clientAuth:
+            clientId: gateway-manubank
+            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+          audiences: [manubank-mcp-reclamos]
+          scopes: [reclamos:preparar, reclamos:presentar, reclamos:leer]

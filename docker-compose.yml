@@ -242,9 +242,18 @@ services:
   # --import-realm. MULTI-HOMEADO en borde+interna+vault para que cada componente lo alcance SIN
   # co-locar agente↔MCP (Principio X). NO es target del gateway. Imagen con tag fijado (reproducible).
   # ⚠️ SEC-012: admin sin endurecer y secretos de realm en claro — SOLO entorno de prueba.
+  # [018] Bump a 26.8: Standard Token Exchange (RFC 8693) es GA desde 26.2, pero la CADENA DE ACTOR
+  # (`act`) y el downscoping por scope son PREVIEW (features token-exchange-delegation +
+  # parameterized-scopes) — requeridos por el Principio X v2.0.0 (delegación OBO). Dependencia de
+  # features preview registrada como SEC-013 (solo entorno de prueba). Ver research.md D3.
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
-    command: ["start-dev", "--import-realm"]
+    image: quay.io/keycloak/keycloak:26.8
+    command:
+      [
+        "start-dev",
+        "--import-realm",
+        "--features=token-exchange-delegation,parameterized-scopes"
+      ]
     environment:
       # Credenciales de admin de prueba (SEC-012). No usar en producción.
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN:-admin}

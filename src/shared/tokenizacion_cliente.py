@@ -52,15 +52,43 @@ class TokenizacionHttp:
     """Cliente real contra el servicio de tokenización por red privada (httpx)."""
 
     def __init__(
-        self, base_url: str, *, app_token: str | None = None, timeout: float = 5.0
+        self,
+        base_url: str,
+        *,
+        app_token: str | None = None,
+        timeout: float = 5.0,
+        delegado=None,
+        vault_audiencia: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._app_token = app_token
         self._timeout = timeout
+        # [018] US3: canje encadenado MCP→vault. Si hay `delegado` (ProveedorTokenDelegado) y
+        # `vault_audiencia`, antes de llamar al vault se canjea el token entrante por uno
+        # `aud=manubank-vault` con el scope de tipo; va en `Authorization`. Sin ellos ⇒ app-token
+        # estático (comportamiento previo, modo prueba).
+        self._delegado = delegado
+        self._vault_audiencia = vault_audiencia
 
-    def _headers(self, jwt_usuario: str | None) -> dict[str, str]:
+    def _headers(
+        self, jwt_usuario: str | None, *, tipo: str | None = None, accion: str | None = None
+    ) -> dict[str, str]:
         headers = {"X-User-Token": jwt_usuario or ""}
-        if self._app_token:
+        if self._delegado is not None and self._vault_audiencia and tipo and accion:
+            # [018] token delegado para el vault (subject = token entrante del MCP). Fail-closed:
+            # si el canje falla, se propaga como servicio no disponible (nunca número en claro).
+            from src.shared.seguridad.token_exchange import TokenDelegadoNoDisponible
+
+            try:
+                delegado = self._delegado.token(
+                    subject_token=jwt_usuario or "",
+                    audience=self._vault_audiencia,
+                    scope=f"tokens:{tipo}:{accion}",
+                )
+            except TokenDelegadoNoDisponible as exc:
+                raise TokenizacionNoDisponible(str(exc)) from exc
+            headers["Authorization"] = f"Bearer {delegado}"
+        elif self._app_token:
             headers["Authorization"] = f"Bearer {self._app_token}"
         return headers
 
@@ -73,7 +101,7 @@ class TokenizacionHttp:
         try:
             resp = httpx.post(
                 f"{self._base_url}/v1/tokens",
-                headers=self._headers(jwt_usuario),
+                headers=self._headers(jwt_usuario, tipo=tipo, accion="emitir"),
                 json=cuerpo,
                 timeout=self._timeout,
             )
@@ -93,7 +121,7 @@ class TokenizacionHttp:
         try:
             resp = httpx.post(
                 f"{self._base_url}/v1/tokens/resolve",
-                headers=self._headers(jwt_usuario),
+                headers=self._headers(jwt_usuario, tipo=tipo, accion="resolver"),
                 json={"type": tipo, "tokens": id_refs},
                 timeout=self._timeout,
             )

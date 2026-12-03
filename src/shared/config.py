@@ -42,6 +42,10 @@ class Config:
     )  # `aud` esperada del APP-TOKEN entrante (manubank-mcp|manubank-vault)
     oidc_client_id: str | None  # identidad de servicio del componente (egress, client-credentials)
     oidc_client_secret: str | None  # secreto del cliente (por entorno, nunca en código)
+    # [018] Endpoint de token-exchange (RFC 8693) para el canje encadenado MCP→vault (el MCP es el
+    # requester/actor). None ⇒ se deriva del issuer (mismo token endpoint de Keycloak). Ver
+    # research.md D7 / data-model.md §8.
+    oidc_token_exchange_url: str | None
     # [017] Ruta de prueba explícita: desactiva verificación/middleware y el guardia fail-closed.
     # SEGURO POR DEFECTO (false): fuera de prueba, sin OIDC configurado, el servicio NO arranca (D3).
     auth_fake: bool
@@ -95,6 +99,11 @@ class Config:
             return f"{self.oidc_issuer.rstrip('/')}/protocol/openid-connect/token"
         return None
 
+    @property
+    def token_exchange_url_efectiva(self) -> str | None:
+        """[018] Endpoint de token-exchange explícito o el mismo token endpoint del realm."""
+        return self.oidc_token_exchange_url or self.token_url_efectiva
+
 
 def cargar_config() -> Config:
     return Config(
@@ -122,6 +131,7 @@ def cargar_config() -> Config:
         app_token_audience=(os.getenv("MANUBANK_APP_TOKEN_AUDIENCE") or None),
         oidc_client_id=(os.getenv("MANUBANK_OIDC_CLIENT_ID") or None),
         oidc_client_secret=(os.getenv("MANUBANK_OIDC_CLIENT_SECRET") or None),
+        oidc_token_exchange_url=(os.getenv("MANUBANK_OIDC_TOKEN_EXCHANGE_URL") or None),
         auth_fake=os.getenv("MANUBANK_AUTH_FAKE", "false").lower() in ("1", "true", "yes"),
         core_fake=os.getenv("MANUBANK_CORE_FAKE", "true").lower() in ("1", "true", "yes"),
         # [008] El MCP tokeniza el número contra el vault interno (no vía Gateway).

@@ -86,6 +86,10 @@ flowchart LR
         jaeger["Jaeger<br/>trazas: spans de modelo y herramienta<br/>sin PII · UI solo prueba"]
     end
 
+    subgraph red_auth["Authorization server (borde + interna + vault · nunca target del gateway)"]
+        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP"]
+    end
+
     agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · JWT + credencial de app<br/>+ traceparent + x-conversation-id" --> gw
     gw -- "llamada al modelo (clave real)" --> anthropic["Proveedor del modelo<br/>(Anthropic)"]
     gw -- "target: cuentas" --> mcp_c
@@ -96,6 +100,11 @@ flowchart LR
     mcp_c -- "tokeniza salida / resuelve id_ref" --> vault
     mcp_t -- "tokeniza salida / resuelve id_ref" --> vault
     vault --> redis
+    keycloak -. "emite/firma JWT de usuario (fuera de banda)" .-> agente
+    mcp_c -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    mcp_t -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    vault -. "verifica app-token + scope (en progreso)" .-> keycloak
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
@@ -295,7 +304,23 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/unit/test_verificacion.py tests/unit/test_cliente_credenciales.py \
   tests/contract/test_verificacion_identidad.py tests/contract/test_keycloak_realm.py \
   tests/integration/test_sec011_identidad_verificada.py
+# [018] delegación OBO: verificación resource-server (aud+scope), token-exchange, realm/gateway, SEC-002/005
+.venv/bin/python -m pytest tests/unit/test_verificar_scope.py tests/unit/test_token_exchange_cliente.py \
+  tests/contract/test_mcp_resource_server.py tests/contract/test_gateway_config_obo.py \
+  tests/contract/test_realm_obo.py tests/evals/estructurales/test_obo_rechazos.py \
+  tests/integration/test_sec002_datos_en_claro.py tests/integration/test_sec005_scope_vault.py
 ```
+
+**[018] Delegación OBO / token-exchange (Principio X v2.0.0).** La auth entre componentes usa un
+**token de usuario delegado** (OAuth On-Behalf-Of, RFC 8693): el **gateway** canjea el JWT de usuario
+por un token **audience-bound** al MCP destino y **downscoped** a la capacidad, con cadena de actor
+(`act`); cada MCP y el vault lo **verifican como resource server** (`aud`=sí mismo + scope) antes de
+la lógica, fail-closed. Se activa en el stack real seteando `MANUBANK_APP_TOKEN_AUDIENCE` por servicio
+(p. ej. `manubank-mcp-cuentas`, `manubank-vault`); **sin esa variable** los MCP/vault corren en modo
+prueba sin OBO (la suite offline, con dobles, no requiere Keycloak). Requiere Keycloak **26.8** con
+`--features=token-exchange-delegation,parameterized-scopes` (ya en el compose). Cierra **SEC-002** y
+**SEC-005**. El transporte del JWT de usuario por cabecera `x-user-authorization` en el **agente**
+(US2) queda como seguimiento: choca con la sesión persistente de `[014]` y se valida en el stack vivo.
 
 El cliente del gateway (`GatewayMcpBridge`, `[014]`) mantiene **una** sesión MCP viva por proceso
 (singleton), reintenta ante microcortes (`502/503/504`, `ConnectError`/`ReadTimeout`) con reconexión,
