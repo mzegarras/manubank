@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Implementando
+**Status**: Publicado
 
 **Input**: User description: "agrega la verificacion de JWT entre el gateway y MCP con el token de aplicación. Se peude aplicar un OBO?" — resuelto en discusión: se adopta el modelo **OBO / token-exchange** (delegación idiomática), no el modelo de dos tokens separados.
 
