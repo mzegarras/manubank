@@ -67,7 +67,7 @@ flowchart LR
     end
 
     subgraph frontera["Frontera de confianza / egress único"]
-        gw["LLM + MCP Gateway<br/>(agentgateway)<br/>exige credencial de aplicación<br/>custodia ANTHROPIC_API_KEY · emite trazas"]
+        gw["LLM + MCP Gateway<br/>(agentgateway)<br/>exige app-token (Authorization) + valida el JWT de usuario (jwtAuth: JWKS · iss · aud)<br/>[018] canjea OBO por target (token delegado: aud=ese MCP + scope)<br/>custodia ANTHROPIC_API_KEY · emite trazas"]
     end
 
     subgraph red_interna["Red interna (sin puerto de host)"]
@@ -90,21 +90,24 @@ flowchart LR
         keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP"]
     end
 
-    agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · JWT + credencial de app<br/>+ traceparent + x-conversation-id" --> gw
+    agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · app-token (Authorization) + JWT de usuario (x-user-authorization)<br/>+ traceparent + x-conversation-id" --> gw
     gw -- "llamada al modelo (clave real)" --> anthropic["Proveedor del modelo<br/>(Anthropic)"]
-    gw -- "target: cuentas" --> mcp_c
-    gw -- "target: tarjetas" --> mcp_t
+    gw -- "target: cuentas · token delegado (OBO)" --> mcp_c
+    gw -- "target: tarjetas · token delegado (OBO)" --> mcp_t
+    gw -- "target: reclamos · token delegado (OBO)" --> mcp_r
     gw -- "trazas OTLP (metadatos)" --> jaeger
     mcp_c -- "JWT de usuario" --> core
     mcp_t -- "JWT de usuario" --> core
+    mcp_r -- "JWT de usuario" --> core
     mcp_c -- "tokeniza salida / resuelve id_ref" --> vault
     mcp_t -- "tokeniza salida / resuelve id_ref" --> vault
     vault --> redis
     keycloak -. "emite/firma JWT de usuario (fuera de banda)" .-> agente
+    gw -. "[018] valida JWT de usuario (JWKS) + canje OBO (token endpoint)" .-> keycloak
     mcp_c -. "verifica JWT (JWKS, RS256)" .-> keycloak
     mcp_t -. "verifica JWT (JWKS, RS256)" .-> keycloak
     mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
-    vault -. "verifica app-token + scope (en progreso)" .-> keycloak
+    vault -. "[018] verifica token delegado (aud + scope) · fake en el demo" .-> keycloak
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
@@ -114,20 +117,21 @@ flowchart LR
 
 > ⚠️ **Brechas** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
 > - **SEC-001**: ✅ **Cerrada** por `008` — las cuentas ya se tokenizan (`id_ref` + enmascarado).
-> - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
->   `017` lo está remediando (política JWT en el borde + token de servicio verificado); **en progreso**.
+> - **SEC-002**: ✅ **Cerrada** por `018` (OBO / token-exchange) — el gateway **valida el JWT de usuario**
+>   en el borde (`jwtAuth` · JWKS · `iss`/`aud`) y **canjea** un token delegado por target (`aud`=ese MCP
+>   + scope) que cada MCP **verifica** como resource server. Integración agente→gateway→MCP **verificada
+>   en vivo**.
 > - **SEC-003**: ✅ **Cerrada** por `008` — las tarjetas (PAN) ya se tokenizan. Los flags de compras
 >   por internet / en el extranjero no son sensibles.
-> - **SEC-004**: la **salida** de movimientos viaja **en claro** (referencia de producto y **glosa**);
->   la glosa es, además, texto no confiable (posible prompt injection) — se trata como dato, nunca
->   como orden. `009` tokenizó el **selector de entrada** (ahora `id_ref`, cerrando el gap temporal
->   que había dejado `008`) y `016` **sanea la glosa** (neutraliza la inyección estructural/TM9 y
->   redacta identificadores embebidos), pero la brecha permanece **abierta**: el **número de producto**
->   del movimiento sigue en claro y el nombre de comercio es inherente a la glosa. Pendiente: tokenizar
->   la salida de movimientos.
-> - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
->   (se apoya en la red privada `manubank-vault`; análoga a SEC-002). `017` la remedia (verificar
->   app-token + exigir scope en el vault); **en progreso**.
+> - **SEC-004**: la **salida** de movimientos. `009` tokenizó el **selector de entrada** (`id_ref`), `016`
+>   **sanea la glosa** (neutraliza inyección/TM9 + redacta identificadores embebidos) y se **eliminó el
+>   número de producto** del detalle (una consulta = un producto, ya dado por el `id_ref`). La brecha
+>   permanece **abierta** solo por el **residuo inherente**: el **nombre de comercio** de la glosa sigue
+>   en claro. Pendiente: decidir qué hacer con esa glosa (tokenizar / minimizar / aceptar formalmente).
+> - **SEC-005**: ✅ **Cerrada (diseño)** por `018` — el vault verifica el token delegado (`aud=manubank-vault`
+>   + scope de tipo) y exige scope. **En el demo** los MCP de cuentas/tarjetas corren con vault **en
+>   memoria** (`MANUBANK_TOKENIZACION_FAKE=true`); el canje **MCP→vault en vivo** queda pendiente (misma
+>   cascada de audiencias; ver WARNING.MD).
 > - **SEC-006** (`[011]`): la **UI de Jaeger** se publica al host **sin autenticación** (solo prueba);
 >   las trazas no llevan PII ni contenido. (Y **SEC-007** queda *condicional*: pendiente de verificar
 >   en runtime que la versión fijada del gateway no capture el contenido de mensajes.)
@@ -182,12 +186,13 @@ Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
 # 1) Levanta Keycloak + la frontera + los MCP + el vault y Redis + Jaeger (sin el agente todavía):
-docker compose up -d --build keycloak mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway jaeger
+docker compose up -d --build keycloak mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
 #    [017] keycloak (authorization server) importa el realm de prueba (keycloak/realms/manubank-realm.json);
 #     multi-homeado en borde/interna/vault, NO es target del gateway (Principio X). Consola: http://localhost:8081
 #     (puerto de host configurable con KC_HOST_PORT; interno siempre 8080). Si choca, para el otro servicio.
 #    (tokenizacion y redis viven en la red privada manubank-vault, solo alcanzable por los MCP;
-#     en Docker los MCP usan el vault REAL: MANUBANK_TOKENIZACION_FAKE=false)
+#     [018] en el demo los MCP de cuentas/tarjetas usan el vault EN MEMORIA (MANUBANK_TOKENIZACION_FAKE=true)
+#     para no requerir el canje MCP→vault en vivo; ver WARNING.MD → SEC-005)
 #    [011] Jaeger recibe las trazas del gateway; su UI (solo prueba) está en http://localhost:16686
 #    La ANTHROPIC_API_KEY la consume el servicio `agentgateway` (LLM Gateway), no el agente.
 
