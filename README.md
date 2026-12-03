@@ -126,7 +126,7 @@ flowchart LR
 >   **verifica** (firma RS256 + `exp`/`iss`/`aud`); un `sub` forjado o un JWT expirado se rechazan.
 >   Fuera de la ruta de prueba (`MANUBANK_AUTH_FAKE`), sin verificación configurada los servicios no
 >   arrancan (fail-closed).
-> - **SEC-012** (`[017]`): la **consola de admin de Keycloak** (<http://localhost:8080>) y los secretos
+> - **SEC-012** (`[017]`): la **consola de admin de Keycloak** (<http://localhost:8081>) y los secretos
 >   del realm de prueba están **sin endurecer** (solo entorno de prueba; clase SEC-006).
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
@@ -175,7 +175,8 @@ Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 # 1) Levanta Keycloak + la frontera + los MCP + el vault y Redis + Jaeger (sin el agente todavía):
 docker compose up -d --build keycloak mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway jaeger
 #    [017] keycloak (authorization server) importa el realm de prueba (keycloak/realms/manubank-realm.json);
-#     multi-homeado en borde/interna/vault, NO es target del gateway (Principio X). Consola: http://localhost:8080
+#     multi-homeado en borde/interna/vault, NO es target del gateway (Principio X). Consola: http://localhost:8081
+#     (puerto de host configurable con KC_HOST_PORT; interno siempre 8080). Si choca, para el otro servicio.
 #    (tokenizacion y redis viven en la red privada manubank-vault, solo alcanzable por los MCP;
 #     en Docker los MCP usan el vault REAL: MANUBANK_TOKENIZACION_FAKE=false)
 #    [011] Jaeger recibe las trazas del gateway; su UI (solo prueba) está en http://localhost:16686

@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir \
     "langchain-anthropic>=0.3" \
     "mcp>=2" \
     "httpx>=0.27" \
-    "pyjwt>=2.8" \
+    "pyjwt[crypto]>=2.8" \
     "pydantic>=2"
 
 # Código fuente (solo lo necesario; src/shared es compartido).

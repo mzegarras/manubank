@@ -8,7 +8,7 @@ dependencies = [
     "langchain-anthropic>=0.3",
     "mcp>=2",
     "httpx>=0.27",
-    "pyjwt>=2.8",
+    "pyjwt[crypto]>=2.8",
     "pydantic>=2",
     # [008] Servicio interno de tokenización (vault): almacén Redis + servicio HTTP FastAPI.
     # [010] Reglas de enmascarado por tipo en YAML (mascaras.yaml).

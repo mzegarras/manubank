@@ -6,9 +6,11 @@ FROM python:3.11-slim
 WORKDIR /app
 
 # Dependencias del servicio (vault HTTP + almacén Redis + reglas de enmascarado en YAML [010]).
+# pyjwt[crypto]: la verificación OIDC del JWT de usuario usa RS256 ([017]) y requiere `cryptography`;
+# la imagen del vault es minimalista y no lo recibe de forma transitiva (a diferencia de los MCP).
 RUN pip install --no-cache-dir \
     "pydantic>=2" \
-    "pyjwt>=2.8" \
+    "pyjwt[crypto]>=2.8" \
     "redis>=5" \
     "fastapi>=0.110" \
     "uvicorn>=0.29" \

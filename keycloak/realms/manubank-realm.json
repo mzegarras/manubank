@@ -3,12 +3,39 @@
   "enabled": true,
   "accessTokenLifespan": 900,
   "sslRequired": "none",
-  "_comment": "[017] Realm versionado (--import-realm). Identidad de servicio por componente (client-credentials) + cliente direct-grant de usuario de prueba. Audiencias por consumidor (FR-010). SOLO entorno de prueba: secretos y usuario de prueba en claro (SEC-012).",
   "clientScopes": [
-    { "name": "tokens:cuenta:emitir", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" } },
-    { "name": "tokens:cuenta:resolver", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" } },
-    { "name": "tokens:tarjeta:emitir", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" } },
-    { "name": "tokens:tarjeta:resolver", "protocol": "openid-connect", "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" } }
+    {
+      "name": "tokens:cuenta:emitir",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "tokens:cuenta:resolver",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "tokens:tarjeta:emitir",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "tokens:tarjeta:resolver",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    }
   ],
   "clients": [
     {
@@ -20,8 +47,16 @@
       "directAccessGrantsEnabled": false,
       "secret": "secreto-agente-prueba",
       "protocolMappers": [
-        { "name": "aud-gateway", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank-gateway", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "aud-gateway",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-gateway",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -33,8 +68,16 @@
       "directAccessGrantsEnabled": false,
       "secret": "secreto-gateway-prueba",
       "protocolMappers": [
-        { "name": "aud-mcp", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank-mcp", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "aud-mcp",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-mcp",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -45,10 +88,21 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-cuentas-prueba",
-      "defaultClientScopes": ["tokens:cuenta:emitir", "tokens:cuenta:resolver"],
+      "defaultClientScopes": [
+        "tokens:cuenta:emitir",
+        "tokens:cuenta:resolver"
+      ],
       "protocolMappers": [
-        { "name": "aud-vault", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank-vault", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "aud-vault",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-vault",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -59,10 +113,21 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-tarjetas-prueba",
-      "defaultClientScopes": ["tokens:tarjeta:emitir", "tokens:tarjeta:resolver"],
+      "defaultClientScopes": [
+        "tokens:tarjeta:emitir",
+        "tokens:tarjeta:resolver"
+      ],
       "protocolMappers": [
-        { "name": "aud-vault", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank-vault", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "aud-vault",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-vault",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -73,10 +138,17 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-reclamos-prueba",
-      "_comment": "No tokeniza: sin scopes de vault (mínimo privilegio, X).",
       "protocolMappers": [
-        { "name": "aud-mcp", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank-mcp", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "aud-mcp",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-mcp",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     },
     {
@@ -86,12 +158,38 @@
       "serviceAccountsEnabled": false,
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": true,
-      "_comment": "Cliente del usuario (direct-grant) para el helper de prueba. azp del token = app-agente.",
       "protocolMappers": [
-        { "name": "aud-manubank", "protocol": "openid-connect", "protocolMapper": "oidc-audience-mapper",
-          "config": { "included.custom.audience": "manubank", "access.token.claim": "true", "id.token.claim": "false" } },
-        { "name": "conversacionId", "protocol": "openid-connect", "protocolMapper": "oidc-usermodel-attribute-mapper",
-          "config": { "user.attribute": "conversacionId", "claim.name": "conversacionId", "jsonType.label": "String", "access.token.claim": "true", "id.token.claim": "false" } }
+        {
+          "name": "sub",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-sub-mapper",
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "aud-manubank",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "conversacionId",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "conversacionId",
+            "claim.name": "conversacionId",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
       ]
     }
   ],
@@ -101,10 +199,20 @@
       "username": "cli-001",
       "enabled": true,
       "emailVerified": true,
-      "_comment": "sub=cli-001 alineado con las fixtures del core fake. conversacionId por atributo (fallback D5; el mapper por-parámetro es el SPIKE T010).",
-      "attributes": { "conversacionId": ["conv-demo-1"] },
+      "email": "cli-001@prueba.local",
+      "firstName": "Cliente",
+      "lastName": "Uno",
+      "attributes": {
+        "conversacionId": [
+          "conv-demo-1"
+        ]
+      },
       "credentials": [
-        { "type": "password", "value": "prueba", "temporary": false }
+        {
+          "type": "password",
+          "value": "prueba",
+          "temporary": false
+        }
       ]
     }
   ]

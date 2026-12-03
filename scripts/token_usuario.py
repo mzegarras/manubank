@@ -24,7 +24,7 @@ def _token_url() -> str:
     url = os.getenv("MANUBANK_OIDC_TOKEN_URL")
     if url:
         return url
-    issuer = os.getenv("MANUBANK_OIDC_ISSUER", "http://localhost:8080/realms/manubank")
+    issuer = os.getenv("MANUBANK_OIDC_ISSUER", "http://localhost:8081/realms/manubank")
     return f"{issuer.rstrip('/')}/protocol/openid-connect/token"
 
 
