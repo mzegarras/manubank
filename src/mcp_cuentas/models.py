@@ -103,13 +103,13 @@ class MovimientoCuenta(BaseModel):
 class ResumenMovimientoCuenta(BaseModel):
     """Vista expuesta al agente/LLM. [004]
 
-    data-model.md → ResumenMovimientoCuenta. SEC-004: `numero_cuenta` y `glosa` viajan EN CLARO;
-    no hay token opaco ni enmascarado en esta iteración. [013] Incluye `id_movimiento` (no sensible)
-    para que el agente pueda señalar el movimiento al presentar un reclamo.
+    data-model.md → ResumenMovimientoCuenta. SEC-004: el **número de cuenta ya NO se expone** en el
+    detalle (una consulta = un producto, ya identificado por el `id_ref` de entrada [015]; el número
+    por fila era redundante). La glosa se **sanea** antes de exponerse ([016]). [013] Incluye
+    `id_movimiento` (no sensible) para que el agente pueda señalar el movimiento al reclamar.
     """
 
     id_movimiento: str  # [013] identificador no sensible del movimiento (selector de reclamos)
-    numero_cuenta: str  # SEC-004: EN CLARO
     fecha: str  # YYYY-MM-DD
     hora: str  # HH:MM
     glosa: str  # SEC-004: EN CLARO
@@ -121,11 +121,10 @@ class ResumenMovimientoCuenta(BaseModel):
     def desde_movimiento(cls, mov: MovimientoCuenta) -> ResumenMovimientoCuenta:
         # [016] La glosa se SANEA de forma determinista antes de exponerla (dato no confiable, TM9;
         # Principio VI/VII). El `id_movimiento` se sigue derivando del contenido CRUDO (INV-SG8): se
-        # lee de `mov.id_movimiento`, no del texto saneado. SEC-004 sigue abierta (el número de
-        # cuenta viaja en claro; su tokenización es trabajo aparte).
+        # lee de `mov.id_movimiento`, no del texto saneado. SEC-004: el número de cuenta NO se copia
+        # a la vista (se omite deliberadamente; el producto ya viene dado por el `id_ref` de entrada).
         return cls(
             id_movimiento=mov.id_movimiento,  # [013] no sensible (derivado del crudo)
-            numero_cuenta=mov.numero_cuenta,
             fecha=mov.fecha_hora.strftime("%Y-%m-%d"),
             hora=mov.fecha_hora.strftime("%H:%M"),
             glosa=sanear_glosa(mov.glosa),  # [016] neutralización determinista (INV-SG1..SG6)

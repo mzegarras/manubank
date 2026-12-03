@@ -41,7 +41,9 @@ def test_inv_mmv2_pertenencia_por_jwt(core_demo_movimientos_cuenta):
     (2026-09 vacío) ⇒ sin_movimientos (ya no se consulta "todos los productos")."""
     r = _call(core_demo_movimientos_cuenta, "cli-001")
     assert r.resultado == "ok"
-    assert all(m.numero_cuenta == REF_AHORROS for m in r.movimientos)
+    # [SEC-004] el número de cuenta ya no se expone en el detalle; la pertenencia al producto
+    # consultado la garantiza el handler (resolución id_ref→cuenta + validación aguas arriba).
+    assert r.movimientos
     r2 = _call(core_demo_movimientos_cuenta, "cli-001", anio=2026, mes=9)
     assert r2.resultado == "sin_movimientos"
 
@@ -141,7 +143,8 @@ def _call_tarjeta(core, sub, *, anio=None, mes=None, tipo=None, numero=REF_CREDI
 def test_inv_mmv2_tarjeta_pertenencia(core_demo_movimientos_tarjeta):
     r = _call_tarjeta(core_demo_movimientos_tarjeta, "cli-001")
     assert r.resultado == "ok"
-    assert all(m.numero_tarjeta == REF_CREDITO for m in r.movimientos)
+    # [SEC-004] el PAN ya no se expone en el detalle; la pertenencia la garantiza el handler.
+    assert r.movimientos
     # [015] sin_movimientos = producto propio sin actividad en el periodo (2026-09 vacío).
     r2 = _call_tarjeta(core_demo_movimientos_tarjeta, "cli-001", anio=2026, mes=9)
     assert r2.resultado == "sin_movimientos"

@@ -347,6 +347,20 @@ derivando del contenido **crudo** (no del saneado), sin afectar el selector de r
 El test objetivo `xfail(strict=True)` **permanece xfail** (no XPASS): comprobado en la suite tras la
 feature. Pendiente para cerrar SEC-004: **tokenizar la salida** de movimientos (número de producto).
 
+**Nota aditiva (2026-12-03) — eliminación del número de producto del detalle**: se **retira** el campo
+`numero_cuenta`/`numero_tarjeta` de `ResumenMovimientoCuenta`/`ResumenMovimientoTarjeta` (ya **no viaja
+al LLM** ni cruza el Gateway). Fundamento: desde `[015]` una consulta = **un** producto, ya identificado
+por el `id_ref` de entrada, así que el número por fila era **redundante**; minimización de dato (no se
+tokeniza: se **omite**). El selector por-movimiento sigue siendo `id_movimiento` (`[013]`, no sensible) y
+el enmascarado para mostrar al cliente viene de la lista de cuentas/tarjetas (`masked`, `[008]`). Con
+esto se cierra el **lado del identificador** de SEC-004 (era el bloqueante citado arriba). **SEC-004
+sigue Abierta** por el **residuo inherente**: el **nombre de comercio de la glosa** permanece en claro
+(no se puede suprimir sin perder utilidad; el saneo `[016]` solo quita inyección estructural y PII
+embebida). El test objetivo (sin NINGUNA PII) **permanece `xfail`** por la glosa; se añadieron pruebas
+que fijan el avance: `test_sec004_numero_de_producto_ya_no_se_expone` (el número ya no aparece) y
+`test_sec004_glosa_de_comercio_sigue_en_claro` (residuo). Pendiente para cerrar SEC-004: decidir qué
+hacer con la glosa de comercio (tokenizar/minimizar/aceptar formalmente).
+
 ---
 
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)

@@ -44,8 +44,10 @@ def test_e1_movimientos_cuenta_mes_actual(core_demo_movimientos_cuenta):
     salida = construir_tool(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "ok"
     assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
-    campos = {"numero_cuenta", "fecha", "hora", "glosa", "moneda", "importe", "saldo"}
+    # [SEC-004] el número de cuenta ya no está entre los campos del detalle.
+    campos = {"id_movimiento", "fecha", "hora", "glosa", "moneda", "importe", "saldo"}
     assert all(campos <= set(m) for m in salida["datos"]["movimientos"])
+    assert all("numero_cuenta" not in m for m in salida["datos"]["movimientos"])
 
 
 def test_e5_periodo_sin_movimientos(core_demo_movimientos_cuenta):
@@ -68,7 +70,8 @@ def test_e6_pertenencia_no_devuelve_terceros(core_demo_movimientos_cuenta):
     id_ref = _id_ref_cuenta(cliente_a, jwt_a)
     salida_a = construir_tool(cliente_a, jwt_usuario=jwt_a).invoke({"id_ref": id_ref})
     assert salida_a["estado"] == "ok"
-    assert all(m["numero_cuenta"] == CUENTA_PROPIA for m in salida_a["datos"]["movimientos"])
+    # [SEC-004] el número ya no se expone; la pertenencia la garantiza el handler (id_ref→cuenta).
+    assert salida_a["datos"]["movimientos"]
     # cli-002 no tiene cuentas: la consulta previa no entrega ninguna referencia.
     cuentas_b = construir_cuentas(
         McpClientFake(core_demo_movimientos_cuenta), jwt_usuario=emitir_jwt("cli-002")
@@ -91,7 +94,9 @@ def test_e3_movimientos_tarjeta_mes_actual(core_demo_movimientos_tarjeta):
     salida = construir_tool_tarjeta(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "ok"
     assert salida["datos"]["periodo"] == {"anio": 2026, "mes": 11}
-    assert all("numero_tarjeta" in m for m in salida["datos"]["movimientos"])
+    # [SEC-004] ni el PAN ni el número de cuenta viajan en el detalle de movimientos de tarjeta.
+    assert salida["datos"]["movimientos"]
+    assert all("numero_tarjeta" not in m for m in salida["datos"]["movimientos"])
     assert all("numero_cuenta" not in m for m in salida["datos"]["movimientos"])
 
 

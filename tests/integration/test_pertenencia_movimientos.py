@@ -73,8 +73,7 @@ def test_cuenta_propia_por_idref_ok(core_demo_movimientos_cuenta):
     id_ref = _emitir(tok, CUENTA_PROPIA, "cuenta")
     r = _mov_cuenta(core_demo_movimientos_cuenta, tok, id_ref=id_ref)
     assert r.resultado == "ok"
-    assert r.movimientos
-    assert all(m.numero_cuenta == CUENTA_PROPIA for m in r.movimientos)
+    assert r.movimientos  # [SEC-004] número no expuesto; pertenencia garantizada por el handler
 
 
 def test_cuenta_propia_sin_actividad_es_sin_movimientos(core_demo_movimientos_cuenta):
@@ -115,8 +114,7 @@ def test_tarjeta_propia_por_idref_ok(core_demo_movimientos_tarjeta):
     id_ref = _emitir(tok, TARJETA_PROPIA, "tarjeta")
     r = _mov_tarjeta(core_demo_movimientos_tarjeta, tok, id_ref=id_ref)
     assert r.resultado == "ok"
-    assert r.movimientos
-    assert all(m.numero_tarjeta == TARJETA_PROPIA for m in r.movimientos)
+    assert r.movimientos  # [SEC-004] PAN no expuesto; pertenencia garantizada por el handler
 
 
 def test_tarjeta_idref_no_resoluble_es_no_pertenece(core_demo_movimientos_tarjeta):

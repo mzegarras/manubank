@@ -36,8 +36,9 @@ def test_us1_idref_de_consulta_previa_devuelve_sus_movimientos(core_demo_movimie
     salida = construir_mov_cuenta(cliente, jwt_usuario=jwt).invoke({"id_ref": id_ref})
     assert salida["estado"] == "ok"
     assert salida["datos"]["movimientos"]
-    # Solo movimientos de la cuenta seleccionada.
-    assert all(m["numero_cuenta"] == CUENTA_PROPIA for m in salida["datos"]["movimientos"])
+    # [SEC-004] solo movimientos de la cuenta seleccionada (garantizado por el handler); el número
+    # ya no se expone en el detalle.
+    assert all("numero_cuenta" not in m for m in salida["datos"]["movimientos"])
 
 
 # ── US2: no-resolución indistinguible / caída ──

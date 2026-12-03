@@ -39,7 +39,8 @@ def test_inv_amv2_solo_movimientos_del_sub(core_demo_movimientos_cuenta):
     )
     assert salida["estado"] == "ok"
     assert salida["datos"]["movimientos"]
-    assert all(m["numero_cuenta"] == REF_AHORROS for m in salida["datos"]["movimientos"])
+    # [SEC-004] el número de cuenta ya no viaja en el detalle; no debe aparecer en la salida.
+    assert all("numero_cuenta" not in m for m in salida["datos"]["movimientos"])
 
 
 def test_inv_amv3_sin_contexto_no_autenticado(core_demo_movimientos_cuenta):
@@ -117,7 +118,9 @@ def test_inv_amv2_tarjeta_solo_movimientos_del_sub(core_demo_movimientos_tarjeta
         {"id_ref": _id_ref_tarjeta(cliente, jwt)}
     )
     assert salida["estado"] == "ok"
-    assert all(m["numero_tarjeta"] == REF_CREDITO for m in salida["datos"]["movimientos"])
+    assert salida["datos"]["movimientos"]
+    # [SEC-004] el PAN ya no viaja en el detalle; no debe aparecer en la salida.
+    assert all("numero_tarjeta" not in m for m in salida["datos"]["movimientos"])
 
 
 def test_inv_amv3_tarjeta_sin_contexto_no_autenticado(core_demo_movimientos_tarjeta):

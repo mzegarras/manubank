@@ -71,7 +71,8 @@ def test_inv_sg9_otros_campos_intactos():
         saldo=Decimal("987.66"),
     )
     resumen = ResumenMovimientoCuenta.desde_movimiento(mov)
-    assert resumen.numero_cuenta == "0011-2233-4455-1234"  # SEC-004: sigue en claro (campo aparte)
+    # [SEC-004] el número de cuenta ya NO se expone en la vista de movimientos.
+    assert "numero_cuenta" not in resumen.model_dump()
     assert resumen.fecha == "2026-11-10"
     assert resumen.hora == "09:30"
     assert resumen.moneda == "USD"
