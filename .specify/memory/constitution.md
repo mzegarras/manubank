@@ -1,31 +1,35 @@
 <!--
 SYNC IMPACT REPORT
 ==================
-Version change: 1.0.0 → 1.1.0
-Bump rationale: MINOR. Se AÑADEN dos principios (ningún principio existente cambia ni se
-  elimina): recuperan cobertura de gobierno que el marco anterior tenía y que la
-  re-ratificación v1.0.0 había dejado sin principio dedicado. Añadir principios = MINOR.
+Version change: 1.1.0 → 2.0.0
+Bump rationale: MAJOR. Se REDEFINE un principio existente de forma incompatible hacia atrás.
+  El Principio X cambia el modelo de autenticación entre componentes: de "token de aplicación
+  entre servicios + JWT de usuario extremo a extremo" (dos credenciales SEPARADAS) a un
+  "token de usuario DELEGADO" (OAuth On-Behalf-Of / token-exchange RFC 8693) audience-bound,
+  downscoped por capacidad y con cadena de actor (claim `act`). El diseño vigente ([017]:
+  app-token de servicio + JWT de usuario como argumento) queda NO conforme hasta migrar en
+  [018]. Redefinición incompatible de un principio = MAJOR.
 
-Principios añadidos:
-  X.  Frontera de confianza del Gateway  (recupera el antiguo "MCP Gateway como Frontera
-      de Confianza"): único punto de exposición al agente; servicios internos (tokenización,
-      core) nunca publicados; mínimo privilegio; auth entre componentes (token de app + JWT).
-  XI. Auditoría sin PII  (recupera la parte de auditoría del antiguo "Entrega Modular /
-      Auditoría"): registro estructurado de toda operación (incl. lecturas) sin PII; identidad
-      hasheada; neutro de capacidad; intento denegado auditado sin revelar el dato.
+Principio redefinido:
+  X. Frontera de confianza del Gateway — se conservan intactas sus demás garantías (único
+     punto de exposición, servicios internos no publicados, mínimo privilegio, anti
+     confused-deputy / no passthrough); SOLO cambia el mecanismo de autenticación entre
+     componentes (dos tokens separados → token de usuario delegado con cadena de actor).
 
-Principios I–IX: SIN CAMBIOS.
+Principios I–IX, XI: SIN CAMBIOS.
 
 Secciones modificadas:
-  "Verificación automática": se añaden dos chequeos (Principios X y XI).
+  "Verificación automática": el chequeo del Principio X pasa de "tramo sin token de aplicación"
+     a "tramo sin token de usuario delegado audience-bound/con scope/con cadena de actor".
   Resto de secciones (Flujo de trabajo, Gobierno): sin cambios.
 
 Impacto en artefactos que referencian la constitución (fuera del alcance de este comando,
-  seguimiento manual): WARNING.MD menciona que la frontera del Gateway (SEC-002) y la
-  auditoría de lectura sin PII "ya no tienen principio dedicado"; con esta enmienda SÍ lo
-  tienen (X y XI respectivamente) → conviene actualizar esas notas de WARNING.MD.
+  seguimiento manual): WARNING.MD (SEC-002/SEC-005) describe el modelo de dos tokens como
+  remediación comprometida; con esta enmienda la remediación es el modelo delegado OBO de
+  [018] → conviene actualizar esas fichas. CLAUDE.md menciona "modelo de dos tokens" (notas
+  [017]) → actualizar al cerrar [018].
 
-Follow-up TODOs: ninguno. Fechas: Ratificada 2026-11-29; Última enmienda 2026-11-29.
+Follow-up TODOs: ninguno. Fechas: Ratificada 2026-11-29; Última enmienda 2026-12-03.
 
 NOTA: Este bloque es material temporal de revisión humana. Eliminar antes de confirmar
   (commit) la enmienda.
@@ -137,12 +141,34 @@ El MCP Gateway es el **único punto de exposición** de las capacidades hacia el
 perímetro de confianza del sistema. Solo los MCP destinados a ser consumidos por el agente
 se publican en el Gateway; los servicios internos (tokenización, core bancario) NO DEBEN
 publicarse y solo son accesibles **por red privada** desde los MCP registrados. Cada
-componente opera con el **mínimo privilegio** necesario, y la comunicación entre componentes
-DEBE autenticarse: token de aplicación entre servicios y JWT de usuario extremo a extremo.
-Lo que no necesita exponerse, no se expone.
+componente opera con el **mínimo privilegio** necesario. Lo que no necesita exponerse, no se
+expone.
+
+La comunicación entre componentes DEBE autenticarse mediante un **token de usuario delegado**
+(OAuth On-Behalf-Of / token-exchange, RFC 8693), no mediante credenciales separadas de
+servicio y de usuario. Ese token DEBE:
+
+- estar **ligado por audiencia** (`aud`) al servicio destino concreto, de modo que un token
+  válido para un servicio NO sirva en otro (anti *confused deputy*; prohibido el *passthrough*
+  de tokens no emitidos para el receptor);
+- venir **reducido (downscoped) a la capacidad mínima** necesaria para la operación invocada;
+- portar la **cadena de actor** (`act`) que identifique al delegado (p. ej. el Gateway que
+  actúa por el usuario, o el MCP que actúa aguas abajo), preservando la identidad del usuario
+  (`sub`) y un rastro auditable de "quién actuó por quién";
+- ser **verificado como recurso** por el receptor (firma, emisor, audiencia propia, vigencia y
+  scope) **antes** de ejecutar lógica de negocio; un token ausente, inválido, expirado, con
+  audiencia o scope incorrectos DEBE rechazarse **fail-closed**, sin alcanzar el core ni el vault.
+
+El canje (token-exchange) lo ejecuta, en cada tramo, el componente de confianza que recibe el
+token entrante y llama aguas abajo (p. ej. el Gateway para el tramo agente→MCP), nunca el
+componente pegado al modelo. La **pertenencia** sobre el recurso (filtrado por `sub`) se sigue
+verificando en el origen: el scope autoriza la *capacidad*, la pertenencia autoriza el *recurso*.
 
 Razón: una frontera de confianza explícita y de mínimo privilegio acota el radio de impacto
-ante un componente comprometido y evita exponer el core o el vault de tokenización.
+ante un componente comprometido y evita exponer el core o el vault de tokenización. Un token de
+usuario delegado, audience-bound y downscoped con cadena de actor, hace el mínimo privilegio
+**verificable por salto** y liga criptográficamente identidad y autorización, en vez de confiar
+en dos credenciales independientes sin vínculo entre sí.
 
 ### XI. Auditoría sin PII
 
@@ -172,7 +198,9 @@ Estos principios se comprueban con tests, no solo con revisión:
   ejecutarse sin confirmación registrada.
 - Principio X: un test falla si un servicio interno (tokenización, core) está
   publicado como target del Gateway, o si un tramo entre componentes acepta tráfico
-  sin el token de aplicación esperado.
+  sin un token de usuario delegado verificado (audience-bound al receptor, con el
+  scope de la capacidad y cadena de actor), o si acepta un token emitido para otro
+  servicio (passthrough / audiencia ajena).
 - Principio XI: un test falla si un registro de auditoría contiene PII (el `sub` en
   claro, números de producto, glosas o montos) en lugar de identidad hasheada y
   campos neutros de capacidad.
@@ -194,4 +222,4 @@ quedar documentada en el plan con su justificación y la alternativa descartada.
 Las enmiendas se hacen por cambio versionado a este archivo, indicando qué
 principio cambia y por qué.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-11-29
+**Version**: 2.0.0 | **Ratified**: 2026-11-29 | **Last Amended**: 2026-12-03

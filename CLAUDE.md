@@ -275,6 +275,29 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   viaja en `Authorization: Bearer`; el JWT de usuario **nunca** ahí (FR-010). **Cableado de los tramos
   (gateway JWT edge, backend-auth gateway→MCP + middleware en los MCP, verificación+scope en el vault)
   = seguimiento (US2/US3 de 017)**; remedian SEC-002/SEC-005 (parcial, en progreso). `[017]`
+- **Delegación OBO / token-exchange (Principio X v2.0.0)** `[018]`: la auth **entre componentes** deja
+  de ser "dos credenciales separadas" y pasa a un **token de usuario delegado** (OAuth On-Behalf-Of,
+  RFC 8693) **audience-bound** al servicio destino, **downscoped** a la capacidad mínima y con **cadena
+  de actor** (`act`). El **gateway** ejecuta el canje del tramo agente→MCP (actor=gateway, nativo
+  `backendAuth.oauthTokenExchange`, solo-config; el agente queda token-poor); el **MCP** ejecuta el
+  canje encadenado MCP→vault (actor=gateway→mcp, en código). **Audiencias por MCP**
+  (`manubank-mcp-{cuentas|tarjetas|reclamos}`, se elimina la compartida `manubank-mcp`) y **scopes por
+  capacidad** (`cuentas:leer`, `cuentas:movimientos:leer`, `tarjetas:leer`, `tarjetas:movimientos:leer`,
+  `reclamos:{preparar|presentar|leer}`); el vault conserva `tokens:{tipo}:{emitir|resolver}`. Cada MCP
+  y el vault **verifican como resource server** (`aud`=sí mismo + scope) **antes** de la lógica,
+  fail-closed, vía helper transversal `shared/seguridad/verificacion.validar_credencial`
+  (`verificar_audiencia`/`verificar_scope`/`claims_de_token`) y un middleware `_verificar_acceso` en
+  cada `server.py` **gated por `MANUBANK_APP_TOKEN_AUDIENCE`** (sin ella ⇒ modo prueba sin OBO, no se
+  exige: la suite offline con dobles sigue verde). El canje MCP→vault usa
+  `shared/seguridad/token_exchange.py` (`TokenExchangeHttp` RFC 8693 con caché/fail-closed +
+  `ProveedorTokenDelegadoFake`), cableado gated en `_construir_tokenizador`. Auditoría suma el campo
+  neutro opcional `capacidad` (scope, no PII). Realm: `app-agente` emite el JWT de usuario con
+  `aud=manubank-gateway`; token-exchange habilitado en `gateway-manubank`/`mcp-cuentas`/`mcp-tarjetas`;
+  Keycloak **26.8** con `--features=token-exchange-delegation,parameterized-scopes` (preview ⇒ SEC-013).
+  **Cierra SEC-002 y SEC-005.** **Pendiente de integración (no de diseño)**: el transporte del JWT de
+  usuario por cabecera `x-user-authorization` en el **agente** choca con la sesión persistente
+  identidad-agnóstica de `[014]` (headers estáticos del pool); queda como cableado validado en el stack
+  vivo, no en la suite offline (el gateway config y el realm ya lo reflejan). `[018]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -301,12 +324,20 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   `tests/integration/test_sec004_datos_en_claro.py` con test objetivo en `xfail`. `008` **no** la
   toca (alcance cuentas/tarjetas) y deja un **gap temporal**: sin el número en claro, el selector
   `numero` de movimientos queda indisponible hasta integrar tokenización en movimientos.
-- **SEC-005 (ABIERTA/Aceptada, Media) `[008]`**: el tramo **MCP→tokenización** no verifica
-  criptográficamente el token de aplicación en entorno de prueba (sin authorization server); se apoya
-  en aislamiento de red (`manubank-vault`). Misma clase que SEC-002. El scope por tipo solo se exige
-  si el token lo declara. Solo entorno de prueba. **`[017]` remediación PARCIAL/en progreso**: ya existe
-  el authorization server (Keycloak) que firma el app-token del MCP con scopes por tipo; falta cablear
-  que el vault lo **verifique** (JWKS, `aud=manubank-vault`) y **exija** el scope (seguimiento US3).
+- **SEC-002 (CERRADA por `018`, Media)**: era el tramo **gateway→MCP** sin credencial verificada (solo
+  aislamiento de red). `018` adopta la **delegación OBO**: el MCP verifica como resource server el token
+  delegado (`aud`=sí mismo + scope) antes del core, fail-closed (`validar_credencial` + middleware
+  `_verificar_acceso`). Tests: `tests/integration/test_sec002_datos_en_claro.py`,
+  `tests/contract/test_mcp_resource_server.py`. Resta cableado del transporte por cabecera en el agente
+  (ver nota `[018]`), no el diseño.
+- **SEC-005 (CERRADA por `018`, Media)**: era el tramo **MCP→tokenización** sin verificar el app-token
+  y en "modo relajado" de scope. `018` hace que el vault **verifique** el token delegado
+  (`aud=manubank-vault`) y **exija** el scope de tipo (fin del modo relajado; gated por
+  `MANUBANK_APP_TOKEN_AUDIENCE`); el MCP obtiene ese token por canje encadenado
+  (`ProveedorTokenDelegado`). Test: `tests/integration/test_sec005_scope_vault.py`.
+- **SEC-013 (ABIERTA/Aceptada, Media) `[018]`**: la delegación OBO se apoya en **features preview** de
+  Keycloak (`token-exchange-delegation`, `parameterized-scopes`, 26.8) para `act` + downscoping. Solo
+  entorno de prueba; remediación: fijar a versión GA + Client Policies anti-escalada de scope.
 - **SEC-008 (ABIERTA/Aceptada, Media) `[013]`**: la **descripción libre** del reclamo es PII potencial
   y **vector de prompt injection almacenado** (clase SEC-004 / TM9): viaja en claro al contexto del LLM
   y se lee de vuelta en `consultar_reclamos`. Mitigada como dato (Principio VI, FR-010), nunca como

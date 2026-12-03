@@ -32,6 +32,74 @@ class ConfiguracionInsegura(Exception):
     """Arranque en entorno no-prueba sin verificación de identidad configurada (fail-closed)."""
 
 
+class AudienciaInvalida(ContextoInvalido):
+    """[018] El token no está dirigido a este servicio (`aud` ajena) ⇒ anti passthrough (INV-M3)."""
+
+
+class ScopeInsuficiente(ContextoInvalido):
+    """[018] El token no trae el scope de la capacidad invocada ⇒ rechazo de mínimo privilegio (INV-M2)."""
+
+
+def claims_de_token(token: str) -> dict:
+    """[018] Decodifica los claims SIN verificar firma. Uso: leer `aud`/`scope` DESPUÉS de que el
+    verificador ya validó firma/exp/iss sobre el **mismo** token (o en la ruta de prueba sin firma).
+    """
+    return jwt.decode(token, options={"verify_signature": False})
+
+
+def _audiencias(claims: dict) -> set[str]:
+    aud = claims.get("aud")
+    if aud is None:
+        return set()
+    return {aud} if isinstance(aud, str) else set(aud)
+
+
+def verificar_audiencia(claims: dict, esperada: str) -> None:
+    """[018] Exige que `esperada` esté entre las audiencias del token; si no, `AudienciaInvalida`.
+
+    El canje de un servicio NO sirve en otro: cada resource server exige su propia audiencia (INV-M3).
+    """
+    if esperada not in _audiencias(claims):
+        raise AudienciaInvalida("token dirigido a otra audiencia")
+
+
+def scopes_de_claims(claims: dict) -> set[str]:
+    """[018] Conjunto de scopes del claim `scope` (string separado por espacios, OAuth)."""
+    bruto = claims.get("scope") or ""
+    return set(bruto.split())
+
+
+def verificar_scope(claims: dict, requerido: str) -> None:
+    """[018] Exige el scope de la capacidad invocada; si falta, `ScopeInsuficiente` (INV-M2)."""
+    if requerido not in scopes_de_claims(claims):
+        raise ScopeInsuficiente("scope insuficiente para la capacidad")
+
+
+def validar_credencial(
+    token: str | None,
+    *,
+    verificador: VerificadorJwt,
+    audiencia: str | None = None,
+    scope: str | None = None,
+) -> ContextoDeSeguridad:
+    """[018] Verificación resource-server del token delegado (INV-M1..M3).
+
+    1) delega en `verificador.validar` (firma/`iss`/`exp`/terna; y `aud` si es OIDC configurado);
+    2) si `audiencia`/`scope` se indican, exige **explícitamente** `aud`=audiencia (anti passthrough)
+       y el `scope` de la capacidad —**igual en real y en la ruta de prueba sin firma** (research D9)—.
+
+    Lanza `ContextoInvalido` (o sus subclases `AudienciaInvalida`/`ScopeInsuficiente`) fail-closed.
+    """
+    contexto = verificador.validar(token)
+    if audiencia is not None or scope is not None:
+        claims = claims_de_token(token or "")
+        if audiencia is not None:
+            verificar_audiencia(claims, audiencia)
+        if scope is not None:
+            verificar_scope(claims, scope)
+    return contexto
+
+
 class VerificadorJwt(Protocol):
     def validar(self, token: str | None) -> ContextoDeSeguridad:
         """Valida el token y extrae la terna; lanza `ContextoInvalido` si no es utilizable."""

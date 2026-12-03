@@ -51,26 +51,32 @@ def test_inv_k17_clientes_de_servicio_y_usuario(clientes):
 
 
 def test_inv_k19_scopes_de_vault_minimo_privilegio(clientes):
-    assert set(clientes["mcp-cuentas"]["defaultClientScopes"]) == {
+    # [018] Los scopes de tipo del vault pasan a optionalClientScopes: el MCP los REQUIERE en el
+    # canje encadenado MCP→vault (parameterized-scopes), ya no por defecto en todo token.
+    assert set(clientes["mcp-cuentas"]["optionalClientScopes"]) == {
         "tokens:cuenta:emitir",
         "tokens:cuenta:resolver",
     }
-    assert set(clientes["mcp-tarjetas"]["defaultClientScopes"]) == {
+    assert set(clientes["mcp-tarjetas"]["optionalClientScopes"]) == {
         "tokens:tarjeta:emitir",
         "tokens:tarjeta:resolver",
     }
     # mcp-reclamos NO tokeniza ⇒ sin scopes de vault.
-    assert "defaultClientScopes" not in clientes["mcp-reclamos"] or not clientes[
-        "mcp-reclamos"
-    ].get("defaultClientScopes")
+    assert not clientes["mcp-reclamos"].get("optionalClientScopes")
 
 
 def test_inv_k20_audiencias_por_consumidor(clientes):
+    # [018] gateway-manubank ya NO lleva `aud` estática (manubank-mcp): hace token-exchange por
+    # target hacia audiencias POR MCP (manubank-mcp-cuentas/-tarjetas/-reclamos). mcp-reclamos pasa
+    # de la audiencia compartida a la suya propia (mínimo privilegio por salto).
     assert _audiencias(clientes["agente-manubank"]) == {"manubank-gateway"}
-    assert _audiencias(clientes["gateway-manubank"]) == {"manubank-mcp"}
+    assert _audiencias(clientes["gateway-manubank"]) == set()
     assert _audiencias(clientes["mcp-cuentas"]) == {"manubank-vault"}
     assert _audiencias(clientes["mcp-tarjetas"]) == {"manubank-vault"}
-    assert _audiencias(clientes["mcp-reclamos"]) == {"manubank-mcp"}
+    assert _audiencias(clientes["mcp-reclamos"]) == {"manubank-mcp-reclamos"}
+    # la audiencia compartida 'manubank-mcp' ya no la lleva ningún cliente
+    todas = set().union(*(_audiencias(c) for c in clientes.values()))
+    assert "manubank-mcp" not in todas
 
 
 def test_inv_k19_scopes_declarados_en_el_realm(realm):

@@ -21,8 +21,10 @@ from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreCuentasHtt
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
 from src.mcp_cuentas.handlers.consultar_movimientos import consultar_movimientos_cuenta
 from src.mcp_cuentas.models import TipoCuenta
+from src.shared import auditoria
 from src.shared.config import cargar_config
-from src.shared.seguridad.verificacion import verificador_desde_config
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
@@ -39,7 +41,24 @@ def _construir_tokenizador():
             conv_ttl=_config.conversacion_ttl_segundos,
             conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
         )
-    return TokenizacionHttp(_config.tokenizacion_url, app_token=_config.tokenizacion_app_token)
+    # [018] US3: en modo real, el MCP canjea el token entrante por uno `aud=manubank-vault` con el
+    # scope de tipo antes de llamar al vault (canje encadenado, act=gateway→mcp). Gated: sin OIDC/
+    # token-exchange configurado (modo prueba) ⇒ delegado None ⇒ app-token estático (sin cambio).
+    delegado = None
+    if _config.token_exchange_url_efectiva and _config.oidc_client_id:
+        from src.shared.seguridad.token_exchange import TokenExchangeHttp
+
+        delegado = TokenExchangeHttp(
+            token_exchange_url=_config.token_exchange_url_efectiva,
+            client_id=_config.oidc_client_id,
+            client_secret=_config.oidc_client_secret,
+        )
+    return TokenizacionHttp(
+        _config.tokenizacion_url,
+        app_token=_config.tokenizacion_app_token,
+        delegado=delegado,
+        vault_audiencia="manubank-vault",
+    )
 
 
 _tokenizador = _construir_tokenizador()
@@ -77,6 +96,32 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
+def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+    """[018] US1: verificación resource-server (`aud`=este MCP + `scope` de capacidad) del token
+    delegado ANTES de la lógica de negocio (INV-M1..M3). **Gated por config**: si no hay
+    `app_token_audience` configurada (modo prueba sin OBO, se apoya en los dobles) no se exige.
+    Devuelve `"no_autenticado"` si rechaza (y audita sin PII, con la capacidad), o `None` si procede.
+    """
+    aud = _config.app_token_audience
+    if aud is None:
+        return None
+    try:
+        validar_credencial(
+            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+        )
+        return None
+    except ContextoInvalido:
+        auditoria.registrar(
+            contexto=None,
+            operacion=operacion,
+            resultado="no_autenticado",
+            num_items=0,
+            timestamp=datetime.now(UTC).isoformat(),
+            capacidad=scope,
+        )
+        return "no_autenticado"
+
+
 # [012] jwt_usuario: JWT firmado propagado por el Gateway (sub/azp/conversacionId). NO se documenta
 # en el docstring (el docstring es la descripción que lee el LLM) y el agente lo excluye del schema
 # visible e inyecta desde el contexto seguro (Principio IV).
@@ -99,6 +144,8 @@ def consultar_cuentas_tool(
     `sin_cuentas`, `no_autenticado` (sin sesión válida) o `error_origen` (no se pudo obtener); `mensaje`
     describe la situación en lenguaje natural. Es solo lectura.
     """
+    if _verificar_acceso(jwt_usuario, operacion="consultar_cuentas", scope="cuentas:leer"):
+        return {"resultado": "no_autenticado", "cuentas": []}
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_cuentas(
         jwt_usuario=jwt_usuario,
@@ -181,6 +228,17 @@ def consultar_movimientos_cuenta_tool(
     es verdadero (el cliente no indicó mes), confirma en tu respuesta el mes y año de `datos.periodo`. Es
     solo lectura.
     """
+    if _verificar_acceso(
+        jwt_usuario, operacion="consultar_movimientos_cuenta", scope="cuentas:movimientos:leer"
+    ):
+        return {
+            "resultado": "no_autenticado",
+            "periodo": None,
+            "movimientos": [],
+            "total": 0,
+            "hay_mas": False,
+            "periodo_asumido": False,
+        }
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_movimientos_cuenta(
         jwt_usuario=jwt_usuario,

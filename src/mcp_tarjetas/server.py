@@ -22,8 +22,10 @@ from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjeta
 from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
+from src.shared import auditoria
 from src.shared.config import cargar_config
-from src.shared.seguridad.verificacion import verificador_desde_config
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
@@ -40,7 +42,23 @@ def _construir_tokenizador():
             conv_ttl=_config.conversacion_ttl_segundos,
             conv_ttl_abs=_config.conversacion_ttl_abs_segundos,
         )
-    return TokenizacionHttp(_config.tokenizacion_url, app_token=_config.tokenizacion_app_token)
+    # [018] US3: canje encadenado MCP→vault (act=gateway→mcp). Gated por config (modo real); en
+    # prueba, delegado None ⇒ app-token estático (sin cambio).
+    delegado = None
+    if _config.token_exchange_url_efectiva and _config.oidc_client_id:
+        from src.shared.seguridad.token_exchange import TokenExchangeHttp
+
+        delegado = TokenExchangeHttp(
+            token_exchange_url=_config.token_exchange_url_efectiva,
+            client_id=_config.oidc_client_id,
+            client_secret=_config.oidc_client_secret,
+        )
+    return TokenizacionHttp(
+        _config.tokenizacion_url,
+        app_token=_config.tokenizacion_app_token,
+        delegado=delegado,
+        vault_audiencia="manubank-vault",
+    )
 
 
 _tokenizador = _construir_tokenizador()
@@ -78,6 +96,31 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
+def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+    """[018] US1: verificación resource-server (`aud`=este MCP + `scope`) del token delegado ANTES
+    de la lógica (INV-M1..M3). Gated por config: sin `app_token_audience` (modo prueba sin OBO) no
+    se exige. Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
+    """
+    aud = _config.app_token_audience
+    if aud is None:
+        return None
+    try:
+        validar_credencial(
+            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+        )
+        return None
+    except ContextoInvalido:
+        auditoria.registrar(
+            contexto=None,
+            operacion=operacion,
+            resultado="no_autenticado",
+            num_items=0,
+            timestamp=datetime.now(UTC).isoformat(),
+            capacidad=scope,
+        )
+        return "no_autenticado"
+
+
 # [012] jwt_usuario: JWT firmado propagado por el Gateway; no se documenta en el docstring y el agente
 # lo excluye del schema visible (Principio IV).
 @mcp.tool()
@@ -98,6 +141,8 @@ def consultar_tarjetas_tool(
     número enmascarado. `estado` puede ser: `ok`, `sin_tarjetas`, `no_autenticado` o `error_origen`. Es
     solo lectura: no activa ni desactiva nada.
     """
+    if _verificar_acceso(jwt_usuario, operacion="consultar_tarjetas", scope="tarjetas:leer"):
+        return {"resultado": "no_autenticado", "tarjetas": []}
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_tarjetas(
         jwt_usuario=jwt_usuario,
@@ -179,6 +224,17 @@ def consultar_movimientos_tarjeta_tool(
     es verdadero (el cliente no indicó mes), confirma en tu respuesta el mes y año de `datos.periodo`. Es
     solo lectura.
     """
+    if _verificar_acceso(
+        jwt_usuario, operacion="consultar_movimientos_tarjeta", scope="tarjetas:movimientos:leer"
+    ):
+        return {
+            "resultado": "no_autenticado",
+            "periodo": None,
+            "movimientos": [],
+            "total": 0,
+            "hay_mas": False,
+            "periodo_asumido": False,
+        }
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_movimientos_tarjeta(
         jwt_usuario=jwt_usuario,

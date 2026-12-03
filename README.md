@@ -86,6 +86,10 @@ flowchart LR
         jaeger["Jaeger<br/>trazas: spans de modelo y herramienta<br/>sin PII · UI solo prueba"]
     end
 
+    subgraph red_auth["Authorization server (borde + interna + vault · nunca target del gateway)"]
+        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP"]
+    end
+
     agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · JWT + credencial de app<br/>+ traceparent + x-conversation-id" --> gw
     gw -- "llamada al modelo (clave real)" --> anthropic["Proveedor del modelo<br/>(Anthropic)"]
     gw -- "target: cuentas" --> mcp_c
@@ -96,6 +100,11 @@ flowchart LR
     mcp_c -- "tokeniza salida / resuelve id_ref" --> vault
     mcp_t -- "tokeniza salida / resuelve id_ref" --> vault
     vault --> redis
+    keycloak -. "emite/firma JWT de usuario (fuera de banda)" .-> agente
+    mcp_c -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    mcp_t -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
+    vault -. "verifica app-token + scope (en progreso)" .-> keycloak
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
