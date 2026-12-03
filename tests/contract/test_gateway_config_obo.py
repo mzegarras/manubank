@@ -23,30 +23,42 @@ def test_inv_g2_borde_conserva_app_token_en_authorization():
 
 
 def test_inv_g1_jwt_auth_route_level_desde_cabecera_dedicada():
+    # [018] Forma de agentgateway v1.7.0: el JWT de usuario se lee de la cabecera custom vía
+    # `location.header.name` (no un `header:` plano), y la audiencia de borde es `manubank-gateway`.
     jwt_auth = _mcp()["policies"]["jwtAuth"]
-    assert jwt_auth["header"] == "x-user-authorization"
+    assert jwt_auth["location"]["header"]["name"] == "x-user-authorization"
     assert "manubank-gateway" in jwt_auth["audiences"]
 
 
 def test_inv_g3_g4_cada_target_canjea_con_su_audiencia_y_scopes():
+    # [018] La audiencia por-MCP NO va como parámetro `audience` (Keycloak lo trataría como clientId):
+    # se pide como scope `aud-mcp-<x>` cuyo audience-mapper fija `aud=manubank-mcp-<x>`. El
+    # `backendAuth` cuelga de `policies` (v1.7.0) y el subject token se lee de `subjectToken.source`.
     esperado = {
-        "mcp-cuentas": ("manubank-mcp-cuentas", {"cuentas:leer", "cuentas:movimientos:leer"}),
-        "mcp-tarjetas": ("manubank-mcp-tarjetas", {"tarjetas:leer", "tarjetas:movimientos:leer"}),
+        "mcp-cuentas": ("aud-mcp-cuentas", {"cuentas:leer", "cuentas:movimientos:leer"}),
+        "mcp-tarjetas": ("aud-mcp-tarjetas", {"tarjetas:leer", "tarjetas:movimientos:leer"}),
         "mcp-reclamos": (
-            "manubank-mcp-reclamos",
+            "aud-mcp-reclamos",
             {"reclamos:preparar", "reclamos:presentar", "reclamos:leer"},
         ),
     }
     for t in _mcp()["targets"]:
-        aud, scopes = esperado[t["name"]]
-        tx = t["backendAuth"]["oauthTokenExchange"]
+        aud_scope, caps = esperado[t["name"]]
+        tx = t["policies"]["backendAuth"]["oauthTokenExchange"]
         assert tx["grantType"] == "tokenExchange"
-        assert tx["subjectToken"]["header"] == "x-user-authorization"
+        assert tx["subjectToken"]["source"]["header"]["name"] == "x-user-authorization"
         assert tx["clientAuth"]["clientId"] == "gateway-manubank"
-        assert tx["audiences"] == [aud]
-        assert set(tx["scopes"]) == scopes
+        scopes = set(tx["scopes"])
+        assert aud_scope in scopes  # audiencia por-MCP pedida como scope
+        assert caps <= scopes  # scopes de capacidad downscopeados
 
 
 def test_inv_g4_ningun_target_recibe_la_audiencia_de_otro():
-    auds = [t["backendAuth"]["oauthTokenExchange"]["audiences"][0] for t in _mcp()["targets"]]
-    assert len(auds) == len(set(auds)), "audiencias por MCP deben ser únicas (no passthrough)"
+    # cada target pide EXACTAMENTE un scope de audiencia `aud-mcp-<x>`, único por target (no passthrough)
+    aud_scopes = []
+    for t in _mcp()["targets"]:
+        tx = t["policies"]["backendAuth"]["oauthTokenExchange"]
+        auds = [s for s in tx["scopes"] if s.startswith("aud-mcp-")]
+        assert len(auds) == 1, t["name"]
+        aud_scopes.append(auds[0])
+    assert len(aud_scopes) == len(set(aud_scopes)), "audiencia por MCP única (no passthrough)"

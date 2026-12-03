@@ -16,10 +16,18 @@ _CLIENTES = {c["clientId"]: c for c in _REALM["clients"]}
 
 
 def _audiencias(cliente: dict) -> set[str]:
+    """Audiencias que el cliente añade: custom (string) y/o por-cliente (clientId). [018] el canje
+    OBO estándar exige que el cliente que canjea esté en la `aud` del subject token como CLIENTE, por
+    eso app-agente añade también `gateway-manubank` (por-cliente) además del custom `manubank-gateway`.
+    """
     out = set()
     for m in cliente.get("protocolMappers", []):
         if m.get("protocolMapper") == "oidc-audience-mapper":
-            out.add(m["config"]["included.custom.audience"])
+            cfg = m.get("config", {})
+            if "included.custom.audience" in cfg:
+                out.add(cfg["included.custom.audience"])
+            if "included.client.audience" in cfg:
+                out.add(cfg["included.client.audience"])
     return out
 
 
@@ -37,7 +45,9 @@ def test_inv_r3_existen_los_scopes_de_capacidad():
 
 
 def test_inv_r2_jwt_de_usuario_tiene_aud_gateway():
-    assert _audiencias(_CLIENTES["app-agente"]) == {"manubank-gateway"}
+    # [018] `manubank-gateway` (custom, lo valida la jwtAuth del borde) + `gateway-manubank` (cliente,
+    # lo exige el guard de audiencia del canje OBO estándar de Keycloak para que el gateway canjee).
+    assert _audiencias(_CLIENTES["app-agente"]) == {"manubank-gateway", "gateway-manubank"}
 
 
 def test_inv_r1_audiencias_por_mcp_y_sin_la_compartida():

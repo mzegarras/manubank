@@ -294,10 +294,44 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   neutro opcional `capacidad` (scope, no PII). Realm: `app-agente` emite el JWT de usuario con
   `aud=manubank-gateway`; token-exchange habilitado en `gateway-manubank`/`mcp-cuentas`/`mcp-tarjetas`;
   Keycloak **26.8** con `--features=token-exchange-delegation,parameterized-scopes` (preview ⇒ SEC-013).
-  **Cierra SEC-002 y SEC-005.** **Pendiente de integración (no de diseño)**: el transporte del JWT de
-  usuario por cabecera `x-user-authorization` en el **agente** choca con la sesión persistente
-  identidad-agnóstica de `[014]` (headers estáticos del pool); queda como cableado validado en el stack
-  vivo, no en la suite offline (el gateway config y el realm ya lo reflejan). `[018]`
+  **Cierra SEC-002 y SEC-005** (diseño). La **integración viva** del tramo agente→gateway→MCP se
+  completó y verificó end-to-end (ver el bloque de integración `[018]` más abajo); el canje MCP→vault
+  queda **fake en el demo** (`MANUBANK_TOKENIZACION_FAKE=true`) para no requerir la cascada de
+  audiencias por-cliente del vault (no es cliente Keycloak). `[018]`
+- **Transporte del JWT de usuario por `x-user-authorization` en el agente** (resuelve la nota anterior
+  para el demo): el `GatewayMcpBridge` recibe `jwt_usuario` y lo emite **raw** (sin `Bearer`) en la
+  cabecera `x-user-authorization` del pool, separado del app-token del borde (que sigue en
+  `Authorization`). Es lo que la `jwtAuth` del gateway valida y el `oauthTokenExchange` toma como
+  `subjectToken`; el gateway la exige en **toda** la ruta MCP, **incluido el handshake**
+  (`initialize`/`tools/list`), así que sin ella el agente **ni arranca** (el handshake se rechaza en el
+  borde y el fallo aflora como un `CancelledError` opaco del *teardown* de anyio). Como el handshake
+  ocurre al construir —antes de cualquier identidad por-petición— y el CLI/REPL sirve a **un usuario por
+  proceso**, va como cabecera **estática** del pool (el JWT de construcción). Un servidor **multi-usuario**
+  necesitaría cabecera **por-petición** (reabre la tensión con la sesión identidad-agnóstica de `[014]`;
+  pendiente). `listar_tools()` traduce el fallo de handshake a **`ConexionGatewayError`** legible (URL +
+  causa) en vez de propagar el `CancelledError` crudo. `[018]`
+- **Integración viva OBO `[018]` (agentgateway v1.7.0 + Keycloak 26.8)** — al desplegar, la config del
+  gateway (escrita a ciegas) no casaba con el esquema real; forma correcta de v1.7.0: `jwtAuth` usa
+  `mode: strict` + `location: {header: {name: x-user-authorization}}` + `preserveToken: true` (CONSERVA
+  la cabecera para que el canje la lea como subject); `oauthTokenExchange` cuelga de
+  `targets[].policies.backendAuth` (no del target), usa `host`+`path` (NO `tokenEndpoint`),
+  `subjectToken: {source: {header: {name: ...}}}`, `clientAuth: {clientId, clientSecret, method:
+  clientSecretBasic}`, y **`cache: {maxEntries: 0}`** (sin esto, en `tools/list` el gateway canjea para
+  los 3 targets y un cache por-subject mezcla audiencias entre ellos). **La audiencia por-MCP NO va como
+  `audience`** (Keycloak lo trata como clientId ⇒ "Audience not found"): se pide como **scope**
+  `aud-mcp-<x>` cuyo audience-mapper fija `aud=manubank-mcp-<x>`. **Guard de audiencia del canje estándar
+  de Keycloak**: el cliente que canjea debe estar en la `aud` del subject token **como cliente** (no un
+  string custom) ⇒ `app-agente` añade un audience-mapper por-cliente `gateway-manubank` (además del
+  custom `manubank-gateway` que valida la jwtAuth del borde). El **token delegado debe llevar
+  `conversacionId`** (terna) ⇒ `gateway-manubank` gana un user-attribute mapper `conversacionId`. El MCP
+  verifica el token **delegado** (cabecera `Authorization`, inyectada por el canje), leído del `Context`
+  MCP vía `ctx: Context` en cada `@mcp.tool()` (lo inyecta el SDK y lo excluye del schema ⇒ invisible al
+  LLM, Principio IV) + helper `shared/seguridad/credencial_entrante.bearer_entrante`; `_verificar_acceso`
+  usa esa credencial (no el `jwt_usuario`). El verificador OIDC del MCP se deja **sin `aud` fija**
+  (`MANUBANK_JWT_AUDIENCE` vacío ⇒ `verify_aud=False`) para servir a ambos tokens; la audiencia por-MCP
+  se exige explícitamente en `validar_credencial(..., audiencia=MANUBANK_APP_TOKEN_AUDIENCE)`
+  (= `manubank-mcp-{cuentas|tarjetas|reclamos}`, ya no la compartida `manubank-mcp`). Demo verificado
+  end-to-end (cuentas/tarjetas devuelven datos). `[018]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

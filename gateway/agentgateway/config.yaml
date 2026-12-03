@@ -77,7 +77,15 @@ mcp:
     # La forma exacta del bloque se valida contra agentgateway al desplegar (quickstart); el contrato
     # estructural lo fija tests/contract/test_gateway_config_obo.py.
     jwtAuth:
-      header: x-user-authorization
+      # [018] Forma de v1.7.0: `mode: strict` exige un JWT válido en el borde; `location.header.name`
+      # lo lee de la cabecera custom (JWT raw, sin prefijo `Bearer`); `preserveToken: true` CONSERVA
+      # la cabecera tras validar para que el `oauthTokenExchange` del backend pueda leerla como subject
+      # token (sin esto el gateway la consumiría y el canje se quedaría sin subject).
+      mode: strict
+      location:
+        header:
+          name: x-user-authorization
+      preserveToken: true
       issuer: "$MANUBANK_OIDC_ISSUER"
       audiences:
         - manubank-gateway
@@ -102,45 +110,79 @@ mcp:
   # (mínimo privilegio por salto). El `clientAuth` es el del cliente `gateway-manubank` (requester).
   # La forma exacta (`backendAuth.oauthTokenExchange`) se valida contra agentgateway al desplegar.
   targets:
+    # [018] En v1.7.0 el `backendAuth` del target va bajo `policies:` (SimpleLocalBackendPolicies),
+    # junto al `mcp:` que define el host del MCP. El token-exchange usa host+path (no un
+    # `tokenEndpoint` único); host interno fijo de Keycloak (no secreto, como `mcp.host`).
     - name: mcp-cuentas
       mcp:
         # Sin barra final a propósito: este MCP server sirve en /mcp y /mcp/ responde 307.
         host: http://mcp-cuentas:8000/mcp
-      backendAuth:
-        oauthTokenExchange:
-          grantType: tokenExchange
-          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
-          subjectToken: { header: x-user-authorization }
-          clientAuth:
-            clientId: gateway-manubank
-            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
-          audiences: [manubank-mcp-cuentas]
-          scopes: [cuentas:leer, cuentas:movimientos:leer]
+      policies:
+        backendAuth:
+          oauthTokenExchange:
+            grantType: tokenExchange
+            # [018] Cache OFF: en `tools/list` el gateway canjea para los 3 targets; un cache
+            # por-subject mezclaría audiencias entre targets (un MCP recibiría el token de otro).
+            # Sin cache cada target canjea su propio token (aud+scope correctos). 0 = deshabilitado.
+            cache: { maxEntries: 0 }
+            host: keycloak:8080
+            path: /realms/manubank/protocol/openid-connect/token
+            # Subject token = el JWT de usuario leído de la cabecera custom (raw, sin prefijo).
+            subjectToken:
+              source:
+                header:
+                  name: x-user-authorization
+            clientAuth:
+              clientId: gateway-manubank
+              clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+              method: clientSecretBasic
+            # [018] La audiencia por-MCP NO va como parámetro `audience` (Keycloak lo trataría como
+            # un clientId → "Audience not found"): se obtiene pidiendo el scope `aud-mcp-cuentas`,
+            # cuyo audience-mapper fija `aud=manubank-mcp-cuentas`. Scopes de capacidad downscopeados.
+            scopes: [aud-mcp-cuentas, cuentas:leer, cuentas:movimientos:leer]
     - name: mcp-tarjetas
       mcp:
         host: http://mcp-tarjetas:8000/mcp
-      backendAuth:
-        oauthTokenExchange:
-          grantType: tokenExchange
-          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
-          subjectToken: { header: x-user-authorization }
-          clientAuth:
-            clientId: gateway-manubank
-            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
-          audiences: [manubank-mcp-tarjetas]
-          scopes: [tarjetas:leer, tarjetas:movimientos:leer]
+      policies:
+        backendAuth:
+          oauthTokenExchange:
+            grantType: tokenExchange
+            # [018] Cache OFF: en `tools/list` el gateway canjea para los 3 targets; un cache
+            # por-subject mezclaría audiencias entre targets (un MCP recibiría el token de otro).
+            # Sin cache cada target canjea su propio token (aud+scope correctos). 0 = deshabilitado.
+            cache: { maxEntries: 0 }
+            host: keycloak:8080
+            path: /realms/manubank/protocol/openid-connect/token
+            subjectToken:
+              source:
+                header:
+                  name: x-user-authorization
+            clientAuth:
+              clientId: gateway-manubank
+              clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+              method: clientSecretBasic
+            scopes: [aud-mcp-tarjetas, tarjetas:leer, tarjetas:movimientos:leer]
     # [013] MCP de Reclamos: tercer target (presentar/consultar reclamos). Mismo aislamiento de red
     # que el resto; el agente sigue apuntando solo al gateway. No usa el vault.
     - name: mcp-reclamos
       mcp:
         host: http://mcp-reclamos:8000/mcp
-      backendAuth:
-        oauthTokenExchange:
-          grantType: tokenExchange
-          tokenEndpoint: "$MANUBANK_OIDC_TOKEN_URL"
-          subjectToken: { header: x-user-authorization }
-          clientAuth:
-            clientId: gateway-manubank
-            clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
-          audiences: [manubank-mcp-reclamos]
-          scopes: [reclamos:preparar, reclamos:presentar, reclamos:leer]
+      policies:
+        backendAuth:
+          oauthTokenExchange:
+            grantType: tokenExchange
+            # [018] Cache OFF: en `tools/list` el gateway canjea para los 3 targets; un cache
+            # por-subject mezclaría audiencias entre targets (un MCP recibiría el token de otro).
+            # Sin cache cada target canjea su propio token (aud+scope correctos). 0 = deshabilitado.
+            cache: { maxEntries: 0 }
+            host: keycloak:8080
+            path: /realms/manubank/protocol/openid-connect/token
+            subjectToken:
+              source:
+                header:
+                  name: x-user-authorization
+            clientAuth:
+              clientId: gateway-manubank
+              clientSecret: "$MANUBANK_GATEWAY_CLIENT_SECRET"
+              method: clientSecretBasic
+            scopes: [aud-mcp-reclamos, reclamos:preparar, reclamos:presentar, reclamos:leer]

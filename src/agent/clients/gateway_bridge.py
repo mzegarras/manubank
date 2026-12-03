@@ -48,6 +48,16 @@ class _OrigenMcpError(Exception):
     """[011] El MCP señaló un fallo de origen a nivel de protocolo (isError) — D-ERR / INV-A9."""
 
 
+class ConexionGatewayError(RuntimeError):
+    """No se pudo abrir la sesión MCP con el Gateway (handshake fallido).
+
+    Lo lanza `listar_tools()` (fail-fast al construir el agente, INV-A16) envolviendo la causa real,
+    porque el *teardown* de los task groups de anyio del transporte suele enmascarar el fallo como un
+    `CancelledError` opaco. Causas típicas: el Gateway no responde, o rechaza en el borde (p. ej. la
+    política `jwtAuth` de [018] exige el JWT de usuario en `x-user-authorization` también para el
+    handshake)."""
+
+
 def _emparejar_nombre(nombres: list[str], base: str) -> str:
     """Elige el nombre publicado por el gateway que corresponde a `base`, tolerando el prefijo del
     target (gateway multi-target). Misma lógica que la del cliente anterior, sobre una lista ya
@@ -88,6 +98,7 @@ class GatewayMcpBridge:
         *,
         app_token: str | None = None,
         conversacion_id: str | None = None,
+        jwt_usuario: str | None = None,
         max_reintentos: int = 3,
         backoff_base_seg: float = 0.2,
         max_connections: int = 200,
@@ -99,6 +110,15 @@ class GatewayMcpBridge:
         self._app_token = app_token
         # [011] conversacionId para correlación de trazas (cabecera no sensible; nunca el sub).
         self._conversacion_id = conversacion_id
+        # [018] JWT de USUARIO (subject token del canje OBO). La política `jwtAuth` de borde del
+        # gateway lo exige en la cabecera `x-user-authorization` para TODA petición de la ruta MCP,
+        # incluido el handshake (`initialize`/`tools/list`): sin él el gateway rechaza en el borde y
+        # el bridge ni siquiera puede descubrir las tools (de ahí el crash al construir el agente).
+        # Como el handshake ocurre al construir —antes de cualquier identidad por-petición— y el
+        # modo CLI/REPL sirve a UN usuario por proceso, aquí va el JWT de construcción como cabecera
+        # ESTÁTICA del pool. Un servidor multi-usuario requeriría cabecera por-petición (ver nota
+        # [018] en CLAUDE.md: tensión con la sesión identidad-agnóstica de [014]).
+        self._jwt_usuario = jwt_usuario
         # [014] Política de reintentos (de la config).
         self._max_reintentos = max_reintentos
         self._backoff_base_seg = backoff_base_seg
@@ -123,9 +143,17 @@ class GatewayMcpBridge:
 
     def listar_tools(self) -> list[DefinicionTool]:
         """Definiciones de las tools publicadas por el gateway (memoizado). **Propaga** si falla
-        (fail-fast al construir el agente — INV-A16)."""
+        (fail-fast al construir el agente — INV-A16), pero traduciendo el fallo de handshake a un
+        `ConexionGatewayError` legible (el `CancelledError` crudo del *teardown* de anyio no dice
+        nada accionable al operador)."""
         if self._defs_cache is None:
-            self._defs_cache = self._ejecutar(self._listar())
+            try:
+                self._defs_cache = self._ejecutar(self._listar())
+            except Exception as exc:  # incluye el CancelledError opaco del teardown de anyio
+                raise ConexionGatewayError(
+                    f"no se pudo abrir la sesión MCP con el Gateway en {self._url!r}: "
+                    f"{type(exc).__name__}: {exc}"
+                ) from exc
         return self._defs_cache
 
     def invocar(self, nombre_base: str, argumentos: dict[str, Any]) -> dict[str, Any]:
@@ -265,13 +293,20 @@ class GatewayMcpBridge:
     # ---- HTTP ----
 
     def _cabeceras(self) -> dict[str, str]:
-        """Cabeceras estáticas del pool: app-token (frontera, X) + x-conversation-id (no sensible).
+        """Cabeceras del pool: app-token (frontera, X) + x-conversation-id (no sensible) +
+        [018] x-user-authorization (JWT de usuario, subject token del canje OBO).
 
-        El JWT de usuario NO va aquí: viaja por-petición como argumento `jwt_usuario` del `tools/call`
-        (Principio IV), por lo que el pool compartido es identidad-agnóstico (FR-011)."""
+        `Authorization` lleva SIEMPRE el app-token del borde (frontera, X); nunca el JWT de usuario.
+        El JWT de usuario viaja aparte en `x-user-authorization` (raw, sin prefijo `Bearer`): es lo
+        que la política `jwtAuth` del gateway valida y lo que su `oauthTokenExchange` toma como
+        `subjectToken` (RFC 8693, token sin prefijo). Sigue excluido del schema que ve el LLM
+        (Principio IV): el modelo nunca lo ve; solo viaja en esta cabecera de transporte y como
+        argumento `jwt_usuario` del `tools/call`."""
         headers: dict[str, str] = {}
         if self._app_token:
             headers["Authorization"] = f"Bearer {self._app_token}"
         if self._conversacion_id:
             headers["x-conversation-id"] = self._conversacion_id
+        if self._jwt_usuario:
+            headers["x-user-authorization"] = self._jwt_usuario
         return headers

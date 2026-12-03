@@ -158,10 +158,24 @@ MCP lo verifica como **resource server** (`aud`=sí mismo + scope) **antes** de 
 (middleware `_verificar_acceso`, helper transversal `validar_credencial`). Un token de un MCP **no**
 sirve en otro (mínimo privilegio por salto, anti passthrough). Tests objetivo:
 `tests/integration/test_sec002_datos_en_claro.py`, `tests/contract/test_mcp_resource_server.py`,
-`tests/contract/test_gateway_config_obo.py`. **Pendiente de integración (no de diseño)**: el
-transporte del JWT de usuario por cabecera en el **agente** choca con la sesión persistente
-identidad-agnóstica de `[014]`; queda como trabajo de cableado validado en el stack vivo (quickstart),
-no en la suite offline. El **mTLS** sigue fuera de alcance.
+`tests/contract/test_gateway_config_obo.py`.
+
+**Integración viva completada (2026-12-03)**: el tramo agente→gateway→MCP se cableó y **verificó
+end-to-end** en el stack real (el agente devuelve cuentas/tarjetas con el token delegado verificado por
+el MCP). Correcciones necesarias respecto al diseño a ciegas de `018` (la config/realm nunca se habían
+ejecutado): (1) el **agente** emite el JWT de usuario en la cabecera `x-user-authorization` (bridge
+`GatewayMcpBridge`, cabecera estática del pool: demo = un usuario por proceso); el handshake se rechaza
+en el borde sin ella (afloraba como `CancelledError` opaco → ahora `ConexionGatewayError`). (2) config
+del gateway a la forma real de **agentgateway v1.7.0** (`jwtAuth.location.header.name`, `preserveToken`,
+`oauthTokenExchange` bajo `policies.backendAuth` con `host`+`path`, `subjectToken.source`,
+`clientSecretBasic`, **cache off**). (3) **realm**: audiencia por-MCP vía **scope** `aud-mcp-<x>` (no el
+parámetro `audience`), audience-mapper **por-cliente** `gateway-manubank` en `app-agente` (guard del
+canje estándar) y mapper `conversacionId` en `gateway-manubank` (terna del token delegado). (4) el MCP
+lee el token delegado de la cabecera `Authorization` vía `ctx: Context` (helper
+`shared/seguridad/credencial_entrante`); verificador OIDC sin `aud` fija y audiencia exigida
+explícitamente por-MCP. El canje **MCP→vault** queda **fake en el demo** (`MANUBANK_TOKENIZACION_FAKE=
+true`): requeriría replicar la cascada de audiencias por-cliente para el vault (que no es cliente
+Keycloak) — ver SEC-005. El **mTLS** sigue fuera de alcance.
 
 ---
 
@@ -390,6 +404,17 @@ modo estricto, gated por `MANUBANK_APP_TOKEN_AUDIENCE`). El MCP obtiene ese toke
 encadenado** (`ProveedorTokenDelegado`/`TokenExchangeHttp`, `act`=gateway→mcp) antes de llamar al
 vault; fallo del canje ⇒ `error_origen`, nunca número en claro. Test objetivo:
 `tests/integration/test_sec005_scope_vault.py`. El **mTLS** sigue fuera de alcance.
+
+**Nota de integración (2026-12-03)**: a diferencia del tramo agente→gateway→MCP (cableado y verificado
+en vivo, ver SEC-002), el canje **MCP→vault** **no** se activó en el demo: los MCP corren con
+`MANUBANK_TOKENIZACION_FAKE=true` (vault en memoria). Motivo: el **guard de audiencia del canje estándar
+de Keycloak** exige que el cliente que canjea (`mcp-cuentas`/`-tarjetas`) esté en la `aud` del token que
+canjea **como cliente**; el token delegado gateway→MCP lleva la audiencia por-MCP como **string custom**
+(`manubank-mcp-<x>`), no como cliente, así que el canje MCP→vault requeriría añadir audience-mappers
+por-cliente a los scopes `aud-mcp-<x>` (y el vault **no es cliente Keycloak**). Queda como trabajo
+análogo al ya hecho para app-agente→gateway (ver la *Nota de integración viva* de SEC-002). La
+verificación resource-server del vault y el canje encadenado existen en código y en la suite offline;
+solo falta esa cascada de audiencias para ejercitarlos en vivo.
 
 ## SEC-006 — UI de Jaeger expuesta al host sin autenticación (solo entorno de prueba)
 
@@ -703,6 +728,14 @@ Client Policies de escalada de scope; cierre conjunto con el endurecimiento de S
 
 **Detección / verificación**: Revisión del `docker-compose.yml` (`keycloak` arranca con
 `--features=token-exchange-delegation,parameterized-scopes`).
+
+**Nota de integración (2026-12-03)**: al cablear el canje en vivo se observó que el token delegado que
+emite Keycloak con client-credentials **no incluye el claim `act`** (solo `azp=gateway-manubank`
+identifica al requester). Es decir, la **cadena de actor verificable no está presente** en el demo
+actual: la identidad del gateway como actor se infiere de `azp`, no de `act`. Refuerza esta brecha —
+la propiedad `act` del Principio X v2.0.0 queda **pendiente de validar** contra la configuración de
+delegación GA (mapper/flag que poble `act`); la verificación resource-server (aud+scope) de los MCP no
+depende de `act` y sí funciona en vivo.
 
 ---
 

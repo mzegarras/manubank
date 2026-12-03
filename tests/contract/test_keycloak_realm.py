@@ -25,10 +25,16 @@ def clientes(realm) -> dict:
 
 
 def _audiencias(cliente: dict) -> set[str]:
+    # [018] Recoge audiencias custom (string) y por-cliente (clientId). app-agente añade el cliente
+    # `gateway-manubank` para el guard de audiencia del canje OBO, además del custom `manubank-gateway`.
     aud = set()
     for m in cliente.get("protocolMappers", []):
         if m.get("protocolMapper") == "oidc-audience-mapper":
-            aud.add(m["config"]["included.custom.audience"])
+            cfg = m.get("config", {})
+            if "included.custom.audience" in cfg:
+                aud.add(cfg["included.custom.audience"])
+            if "included.client.audience" in cfg:
+                aud.add(cfg["included.client.audience"])
     return aud
 
 

@@ -14,7 +14,7 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreCuentasHttp
@@ -24,6 +24,7 @@ from src.mcp_cuentas.models import TipoCuenta
 from src.shared import auditoria
 from src.shared.config import cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.credencial_entrante import bearer_entrante
 from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
@@ -96,18 +97,26 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
-def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+def _verificar_acceso(
+    jwt_usuario: str, *, operacion: str, scope: str, ctx: Context | None = None
+) -> str | None:
     """[018] US1: verificación resource-server (`aud`=este MCP + `scope` de capacidad) del token
     delegado ANTES de la lógica de negocio (INV-M1..M3). **Gated por config**: si no hay
     `app_token_audience` configurada (modo prueba sin OBO, se apoya en los dobles) no se exige.
-    Devuelve `"no_autenticado"` si rechaza (y audita sin PII, con la capacidad), o `None` si procede.
+
+    La credencial verificada es el **token delegado** que el gateway adjuntó en `Authorization`
+    (canje OBO), leído del `Context` de la petición (`ctx.headers`), NO el `jwt_usuario` (token de
+    usuario dirigido al gateway). Sin `ctx`/cabecera (p. ej. la eval que pasa el token explícito como
+    primer argumento) cae al `jwt_usuario`. Devuelve `"no_autenticado"` si rechaza (auditando sin
+    PII, con la capacidad), o `None` si procede.
     """
     aud = _config.app_token_audience
     if aud is None:
         return None
+    credencial = bearer_entrante(ctx.headers if ctx else None) or jwt_usuario
     try:
         validar_credencial(
-            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+            credencial, verificador=_obtener_verificador(), audiencia=aud, scope=scope
         )
         return None
     except ContextoInvalido:
@@ -132,6 +141,7 @@ def consultar_cuentas_tool(
         str | None,
         Field(description="Filtro opcional por tipo de cuenta: 'ahorros' o 'corriente'."),
     ] = None,
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Consulta las cuentas del cliente autenticado (del contexto seguro de la conversación, nunca de
     un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus cuentas o su saldo;
@@ -144,7 +154,7 @@ def consultar_cuentas_tool(
     `sin_cuentas`, `no_autenticado` (sin sesión válida) o `error_origen` (no se pudo obtener); `mensaje`
     describe la situación en lenguaje natural. Es solo lectura.
     """
-    if _verificar_acceso(jwt_usuario, operacion="consultar_cuentas", scope="cuentas:leer"):
+    if _verificar_acceso(jwt_usuario, operacion="consultar_cuentas", scope="cuentas:leer", ctx=ctx):
         return {"resultado": "no_autenticado", "cuentas": []}
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_cuentas(
@@ -207,6 +217,7 @@ def consultar_movimientos_cuenta_tool(
             )
         ),
     ] = 0,
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Consulta los movimientos de UNA cuenta del cliente autenticado en un mes. Requiere el `id_ref`
     de la cuenta (de una consulta previa de cuentas); no devuelve todas las cuentas a la vez. Para
@@ -229,7 +240,10 @@ def consultar_movimientos_cuenta_tool(
     solo lectura.
     """
     if _verificar_acceso(
-        jwt_usuario, operacion="consultar_movimientos_cuenta", scope="cuentas:movimientos:leer"
+        jwt_usuario,
+        operacion="consultar_movimientos_cuenta",
+        scope="cuentas:movimientos:leer",
+        ctx=ctx,
     ):
         return {
             "resultado": "no_autenticado",

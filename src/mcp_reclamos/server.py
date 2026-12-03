@@ -19,7 +19,7 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
 from src.mcp_reclamos.almacen_tokens import AlmacenTokensEnMemoria
@@ -31,6 +31,7 @@ from src.mcp_reclamos.models import Motivo
 from src.shared import auditoria
 from src.shared.config import cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.credencial_entrante import bearer_entrante
 from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 
 _config = cargar_config()
@@ -81,17 +82,22 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
-def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+def _verificar_acceso(
+    jwt_usuario: str, *, operacion: str, scope: str, ctx: Context | None = None
+) -> str | None:
     """[018] US1: verificación resource-server (`aud`=este MCP + `scope`) del token delegado ANTES
     de la lógica (INV-M1..M3). Gated por config: sin `app_token_audience` (modo prueba sin OBO) no
-    se exige. Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
+    se exige. La credencial es el token delegado del gateway en `Authorization` (canje OBO), leído
+    del `Context` (`ctx.headers`), NO el `jwt_usuario`; sin `ctx`/cabecera cae al `jwt_usuario`.
+    Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
     """
     aud = _config.app_token_audience
     if aud is None:
         return None
+    credencial = bearer_entrante(ctx.headers if ctx else None) or jwt_usuario
     try:
         validar_credencial(
-            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+            credencial, verificador=_obtener_verificador(), audiencia=aud, scope=scope
         )
         return None
     except ContextoInvalido:
@@ -138,6 +144,7 @@ def preparar_reclamo_tool(
             )
         ),
     ],
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Prepara un reclamo sobre un movimiento del cliente y devuelve el detalle a confirmar. Úsala como
     PRIMER paso cuando el cliente quiera reclamar un movimiento (p. ej. un cargo que no reconoce): el
@@ -150,7 +157,9 @@ def preparar_reclamo_tool(
     `no_autenticado` o `error_origen`. Muestra el detalle al cliente y pide su confirmación explícita;
     no presentes el reclamo sin ella.
     """
-    if _verificar_acceso(jwt_usuario, operacion="preparar_reclamo", scope="reclamos:preparar"):
+    if _verificar_acceso(
+        jwt_usuario, operacion="preparar_reclamo", scope="reclamos:preparar", ctx=ctx
+    ):
         return {"resultado": "no_autenticado", "detalle": None, "token_confirmacion": None}
     respuesta = preparar_reclamo(
         jwt_usuario=jwt_usuario,
@@ -185,6 +194,7 @@ def presentar_reclamo_tool(
             )
         ),
     ],
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Registra el reclamo preparado tras la confirmación explícita del cliente. Úsala como SEGUNDO
     paso, con la referencia de confirmación que te dio preparar el reclamo; no la llames sin que el
@@ -196,7 +206,9 @@ def presentar_reclamo_tool(
     vuelve a prepararlo), `no_autenticado` o `error_origen`. Repetir la llamada con la misma referencia
     no crea un segundo reclamo: devuelve el mismo folio.
     """
-    if _verificar_acceso(jwt_usuario, operacion="presentar_reclamo", scope="reclamos:presentar"):
+    if _verificar_acceso(
+        jwt_usuario, operacion="presentar_reclamo", scope="reclamos:presentar", ctx=ctx
+    ):
         return {"resultado": "no_autenticado", "comprobante": None}
     respuesta = presentar_reclamo(
         jwt_usuario=jwt_usuario,
@@ -228,6 +240,7 @@ def consultar_reclamos_tool(
             )
         ),
     ] = None,
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Consulta los reclamos del cliente autenticado y su estado. Úsala cuando el cliente pregunte por
     sus reclamos o por el avance de uno; puedes acotar a un reclamo concreto por su folio.
@@ -238,7 +251,9 @@ def consultar_reclamos_tool(
     `estado` puede ser: `ok`, `sin_reclamos` (no tiene reclamos), `no_pertenece` (el folio indicado no
     es del cliente o no existe), `no_autenticado` o `error_origen`.
     """
-    if _verificar_acceso(jwt_usuario, operacion="consultar_reclamos", scope="reclamos:leer"):
+    if _verificar_acceso(
+        jwt_usuario, operacion="consultar_reclamos", scope="reclamos:leer", ctx=ctx
+    ):
         return {"resultado": "no_autenticado", "reclamos": []}
     respuesta = consultar_reclamos(
         jwt_usuario=jwt_usuario,

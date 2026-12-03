@@ -111,3 +111,31 @@ def test_sin_conversacion_id_no_rompe(monkeypatch):
     )
     assert "x-conversation-id" not in headers
     assert headers.get("authorization") == "Bearer tok"
+
+
+def test_envia_jwt_usuario_en_x_user_authorization_separado_del_app_token(monkeypatch):
+    """[018] El JWT de usuario (subject token OBO) viaja en `x-user-authorization` (raw, sin
+    `Bearer`); `Authorization` sigue llevando SOLO el app-token del borde. El gateway lo exige para
+    toda la ruta MCP, incluido el handshake, o rechaza en el borde (causa del crash al construir).
+    """
+    cliente = mod_cuentas.GatewayMcpBridge(
+        "http://agentgateway:3000/mcp", app_token="tok", jwt_usuario="JWT-USER-123"
+    )
+    headers = _capturar_headers(
+        monkeypatch,
+        mod_cuentas,
+        lambda: cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt"}),
+    )
+    assert headers.get("x-user-authorization") == "JWT-USER-123"  # raw, sin prefijo Bearer
+    assert headers.get("authorization") == "Bearer tok"  # app-token del borde, intacto
+
+
+def test_sin_jwt_usuario_no_emite_la_cabecera(monkeypatch):
+    """Sin JWT de usuario (pruebas/dobles) la cabecera no aparece: no rompe el modo relajado."""
+    cliente = mod_cuentas.GatewayMcpBridge("http://agentgateway:3000/mcp", app_token="tok")
+    headers = _capturar_headers(
+        monkeypatch,
+        mod_cuentas,
+        lambda: cliente.invocar("consultar_cuentas_tool", {"jwt_usuario": "jwt"}),
+    )
+    assert "x-user-authorization" not in headers

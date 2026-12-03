@@ -15,7 +15,7 @@ import os
 from datetime import UTC, datetime
 from typing import Annotated
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
 from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjetasHttp
@@ -25,6 +25,7 @@ from src.mcp_tarjetas.models import TipoTarjeta
 from src.shared import auditoria
 from src.shared.config import cargar_config
 from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.credencial_entrante import bearer_entrante
 from src.shared.seguridad.verificacion import validar_credencial, verificador_desde_config
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
@@ -96,17 +97,22 @@ def _señalar_error_origen(resultado: str) -> None:
         raise OrigenNoDisponibleError("origen no disponible")
 
 
-def _verificar_acceso(jwt_usuario: str, *, operacion: str, scope: str) -> str | None:
+def _verificar_acceso(
+    jwt_usuario: str, *, operacion: str, scope: str, ctx: Context | None = None
+) -> str | None:
     """[018] US1: verificación resource-server (`aud`=este MCP + `scope`) del token delegado ANTES
     de la lógica (INV-M1..M3). Gated por config: sin `app_token_audience` (modo prueba sin OBO) no
-    se exige. Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
+    se exige. La credencial es el token delegado del gateway en `Authorization` (canje OBO), leído
+    del `Context` (`ctx.headers`), NO el `jwt_usuario`; sin `ctx`/cabecera cae al `jwt_usuario`.
+    Devuelve `"no_autenticado"` si rechaza (y audita sin PII), o `None` si procede.
     """
     aud = _config.app_token_audience
     if aud is None:
         return None
+    credencial = bearer_entrante(ctx.headers if ctx else None) or jwt_usuario
     try:
         validar_credencial(
-            jwt_usuario, verificador=_obtener_verificador(), audiencia=aud, scope=scope
+            credencial, verificador=_obtener_verificador(), audiencia=aud, scope=scope
         )
         return None
     except ContextoInvalido:
@@ -129,6 +135,7 @@ def consultar_tarjetas_tool(
     tipo: Annotated[
         str | None, Field(description="Filtro opcional por tipo de tarjeta: 'credito' o 'debito'.")
     ] = None,
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Consulta las tarjetas del cliente autenticado (del contexto seguro de la conversación, nunca de
     un identificador escrito por el usuario). Úsala cuando el cliente pida ver sus tarjetas o pregunte
@@ -141,7 +148,9 @@ def consultar_tarjetas_tool(
     número enmascarado. `estado` puede ser: `ok`, `sin_tarjetas`, `no_autenticado` o `error_origen`. Es
     solo lectura: no activa ni desactiva nada.
     """
-    if _verificar_acceso(jwt_usuario, operacion="consultar_tarjetas", scope="tarjetas:leer"):
+    if _verificar_acceso(
+        jwt_usuario, operacion="consultar_tarjetas", scope="tarjetas:leer", ctx=ctx
+    ):
         return {"resultado": "no_autenticado", "tarjetas": []}
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_tarjetas(
@@ -203,6 +212,7 @@ def consultar_movimientos_tarjeta_tool(
             )
         ),
     ] = 0,
+    ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
     """Consulta los movimientos de UNA tarjeta del cliente autenticado en un mes. Requiere el `id_ref`
     de la tarjeta (de una consulta previa de tarjetas); no devuelve todas las tarjetas a la vez. Para
@@ -225,7 +235,10 @@ def consultar_movimientos_tarjeta_tool(
     solo lectura.
     """
     if _verificar_acceso(
-        jwt_usuario, operacion="consultar_movimientos_tarjeta", scope="tarjetas:movimientos:leer"
+        jwt_usuario,
+        operacion="consultar_movimientos_tarjeta",
+        scope="tarjetas:movimientos:leer",
+        ctx=ctx,
     ):
         return {
             "resultado": "no_autenticado",

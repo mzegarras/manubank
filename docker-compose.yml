@@ -40,8 +40,10 @@ services:
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
-      # [008] En Docker se ejercita el vault REAL (no el fake): el MCP tokeniza contra el servicio.
-      MANUBANK_TOKENIZACION_FAKE: "false"
+      # [018] Demo: vault EN MEMORIA (fake). La verificación OBO del tramo agente→gateway→MCP se
+      # ejercita en vivo (abajo); el canje MCP→vault se deja fake para no requerir la cascada de
+      # audiencias por-cliente del vault (que no es cliente Keycloak). Ver nota [018] en CLAUDE.md.
+      MANUBANK_TOKENIZACION_FAKE: "true"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
       MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
       # [017] Identidad de servicio (client-credentials) + verificación OIDC del JWT de usuario
@@ -50,8 +52,12 @@ services:
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_OIDC_CLIENT_ID: mcp-cuentas
       MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_CUENTAS:-secreto-mcp-cuentas-prueba}
-      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
-      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
+      # [018] Vacío ⇒ el verificador OIDC compartido NO fija `aud` (verifica firma+iss+terna). Así el
+      # mismo verificador sirve para el JWT de usuario Y el token delegado; la audiencia por-MCP se
+      # exige explícitamente en la verificación resource-server (MANUBANK_APP_TOKEN_AUDIENCE, abajo).
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      # [018] Audiencia resource-server de ESTE MCP: el token delegado (canje OBO) debe traerla.
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-cuentas
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna) y el vault (vault).
     depends_on:
@@ -72,8 +78,8 @@ services:
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
-      # [008] Tokeniza el PAN contra el vault real en Docker.
-      MANUBANK_TOKENIZACION_FAKE: "false"
+      # [018] Demo: vault en memoria (fake); ver nota en mcp-cuentas (el tramo OBO del borde sí es vivo).
+      MANUBANK_TOKENIZACION_FAKE: "true"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
       MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
       # [017] Identidad de servicio (client-credentials) + verificación OIDC del JWT de usuario
@@ -82,8 +88,8 @@ services:
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_OIDC_CLIENT_ID: mcp-tarjetas
       MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_TARJETAS:-secreto-mcp-tarjetas-prueba}
-      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
-      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-tarjetas
     # Sin `ports:` a propósito (FR-006): sin puerto de host; depuración vía `docker exec`.
     depends_on:
       - tokenizacion
@@ -111,8 +117,8 @@ services:
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_OIDC_CLIENT_ID: mcp-reclamos
       MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_RECLAMOS:-secreto-mcp-reclamos-prueba}
-      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
-      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-reclamos
     # Sin `ports:` a propósito: sin puerto de host; depuración vía `docker exec`.
     networks:
       - manubank-interna
@@ -163,6 +169,16 @@ services:
       # [011] LLM Gateway: la clave del proveedor del modelo vive SOLO aquí (FR-002 / INV-G1).
       # El agente NO la recibe. Viene del .env del host.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # [018] OIDC: la política `jwtAuth` de borde verifica el JWT de usuario contra el JWKS del
+      # realm y el `backendAuth.oauthTokenExchange` canjea contra el token endpoint. El issuer es el
+      # INTERNO (http://keycloak:8080/...) para que coincida con el `iss` del token (mismo valor que
+      # usan los MCP y el vault). JWKS/token endpoint = rutas estándar de Keycloak derivadas del issuer.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_OIDC_JWKS_URL: ${MANUBANK_OIDC_JWKS_URL:-http://keycloak:8080/realms/manubank/protocol/openid-connect/certs}
+      MANUBANK_OIDC_TOKEN_URL: ${MANUBANK_OIDC_TOKEN_URL:-http://keycloak:8080/realms/manubank/protocol/openid-connect/token}
+      # [018] Secreto del cliente `gateway-manubank` (requester del canje OBO, client-credentials).
+      # Coincide con el `secret` del realm versionado. SOLO prueba (SEC-012).
+      MANUBANK_GATEWAY_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_GATEWAY:-secreto-gateway-prueba}
       # Consola de admin: por defecto bindea a 127.0.0.1 (solo loopback del contenedor). Para
       # alcanzarla desde el host hay que bindear a 0.0.0.0. ⚠️ La consola NO tiene autenticación
       # y expone endpoints de apagado y volcado de config: SOLO para inspección local/pruebas.

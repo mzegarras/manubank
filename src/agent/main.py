@@ -106,6 +106,10 @@ def _construir_agente_demo():
         url_mcp,
         app_token=config.gateway_app_token,
         conversacion_id=conv_id,
+        # [018] Subject token del canje OBO: el gateway lo exige en `x-user-authorization` para TODA
+        # petición de la ruta MCP, incluido el handshake de descubrimiento. En el demo CLI/REPL hay
+        # un único usuario por proceso (MANUBANK_DEMO_JWT), así que va como cabecera estática del pool.
+        jwt_usuario=jwt_usuario,
         max_reintentos=config.mcp_max_reintentos,
         backoff_base_seg=config.mcp_backoff_base_seg,
         # [014] Pool HTTP a nivel de proceso (sockets calientes reutilizados entre peticiones).
