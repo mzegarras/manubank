@@ -249,6 +249,32 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   {reclamo_creado, sin_reclamos}` y un campo opcional **`referencia`** (folio del reclamo, **no PII**)
   para dejar auditable "qué se ejecutó" (Principio VIII). Nunca se registra la descripción, el
   `id_movimiento` ni el número de producto. Reutiliza `token_invalido` para el fallo de confirmación. `[013]`
+- **Identidades con Keycloak (authorization server)** `[017]`: `keycloak` es un servicio nuevo del
+  compose con **realm versionado** (`keycloak/realms/manubank-realm.json`, `--import-realm`); emite y
+  **firma** el JWT de usuario (cliente direct-grant `app-agente`, helper de prueba
+  `scripts/token_usuario.py`) y da **identidad de servicio** (client-credentials) a agente/gateway/MCPs
+  con **audiencias por consumidor** (`manubank-gateway|-mcp|-vault`) y **scopes** de vault por MCP. Va
+  **multi-homeado** en `manubank-borde`/`-interna`/`-vault` (NO en `observabilidad`, **NO** target del
+  gateway, Principio X); multi-homear no enruta tráfico entre redes ⇒ el agente sigue sin alcanzar
+  MCP/vault. `[017]`
+- **Verificación de identidad transversal** `src/shared/seguridad/verificacion.py` `[017]`:
+  `VerificadorJwt` (Protocolo) + `VerificadorOIDC` (PyJWT `PyJWKClient`, **verificación OFFLINE** RS256
+  + `exp`/`nbf` + `iss` + `aud`, tolera rotación por `kid`; **sin dependencias nuevas**) +
+  `VerificadorSinFirma` (solo prueba). La fábrica `verificador_desde_config(config, *, audiencia=None)`
+  es **fail-closed**: `auth_fake` ⇒ sin-firma; sin OIDC y sin `MANUBANK_AUTH_FAKE=true` ⇒ lanza
+  `ConfiguracionInsegura` (el servicio **no arranca**) — el guardia se invoca en el **entrypoint**
+  (`__main__`), nunca en import (para no romper la introspección de `tools/list` en evals). Los
+  handlers reciben un `verificador: VerificadorJwt | None` **opcional** (fallback a la ruta de prueba
+  con `jwt_secret`/`jwt_algoritmo`, para no romper los dobles); los servers lo construyen **perezoso** y
+  lo inyectan. El JWT de usuario **sigue fuera de banda** (`ContextVar`→argumento `jwt_usuario`,
+  excluido del schema, Principio IV) y el agente **ya no autofirma** el JWT demo (sin
+  `MANUBANK_DEMO_JWT` aborta). **Cierra SEC-011**. `[017]`
+- **Token de aplicación por client-credentials** `src/shared/seguridad/cliente_credenciales.py` `[017]`:
+  `ProveedorTokenServicio(token_url, client_id, client_secret).token()` (cacheo hasta ~`exp`,
+  renovación, **fail-closed** `TokenServicioNoDisponible`) para los tramos de servicio. El app-token
+  viaja en `Authorization: Bearer`; el JWT de usuario **nunca** ahí (FR-010). **Cableado de los tramos
+  (gateway JWT edge, backend-auth gateway→MCP + middleware en los MCP, verificación+scope en el vault)
+  = seguimiento (US2/US3 de 017)**; remedian SEC-002/SEC-005 (parcial, en progreso). `[017]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -278,13 +304,25 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
 - **SEC-005 (ABIERTA/Aceptada, Media) `[008]`**: el tramo **MCP→tokenización** no verifica
   criptográficamente el token de aplicación en entorno de prueba (sin authorization server); se apoya
   en aislamiento de red (`manubank-vault`). Misma clase que SEC-002. El scope por tipo solo se exige
-  si el token lo declara. Solo entorno de prueba.
+  si el token lo declara. Solo entorno de prueba. **`[017]` remediación PARCIAL/en progreso**: ya existe
+  el authorization server (Keycloak) que firma el app-token del MCP con scopes por tipo; falta cablear
+  que el vault lo **verifique** (JWKS, `aud=manubank-vault`) y **exija** el scope (seguimiento US3).
 - **SEC-008 (ABIERTA/Aceptada, Media) `[013]`**: la **descripción libre** del reclamo es PII potencial
   y **vector de prompt injection almacenado** (clase SEC-004 / TM9): viaja en claro al contexto del LLM
   y se lee de vuelta en `consultar_reclamos`. Mitigada como dato (Principio VI, FR-010), nunca como
   instrucción; la auditoría nunca la registra. Remediación: saneo/minimización. Test objetivo en
   `xfail` (`tests/integration/test_sec008_descripcion_en_claro.py`). SEC-002 se extiende al target
   `mcp-reclamos` (nota [013]); el MCP de reclamos no usa el vault, así que no toca SEC-005.
+- **SEC-011 (CERRADA por `017`, Alta)**: era el JWT de usuario **sin verificar firma** (identidad
+  autoafirmada, `sub` forjable, `exp` ignorado). `017` introduce Keycloak + `VerificadorOIDC` (JWKS,
+  fail-closed en arranque): un `sub` forjado o un JWT expirado ⇒ `no_autenticado` sin tocar el core
+  (`tests/integration/test_sec011_identidad_verificada.py`). La ruta sin verificar queda confinada a
+  `MANUBANK_AUTH_FAKE=true` (pruebas offline).
+- **SEC-012 (ABIERTA/Aceptada, Media) `[017]`**: la **consola de admin de Keycloak** (`:8080`,
+  `start-dev`) y los **secretos del realm de prueba** (clientes + usuario) viajan **sin endurecer**;
+  clase SEC-006. Solo entorno de prueba; remediación junto con el mTLS de SEC-002/005.
+- **SEC-002 `[017]`**: remediación PARCIAL/en progreso — ver SEC-005; falta la política JWT de borde del
+  gateway y el middleware de verificación del app-token en los MCP (seguimiento US2/US3).
 
 ## Comandos
 

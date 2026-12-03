@@ -41,6 +41,11 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   conversación completa. Las trazas solo llevan metadatos (modelo, tokens, herramienta, duración,
   estado) y se correlacionan por `conversacionId`: **nunca** número/`id_ref`/`sub`/glosa/tokens ni
   contenido de mensajes. Ver [`specs/011-trazabilidad-llm-gateway`](specs/011-trazabilidad-llm-gateway/spec.md).
+- **Identidades con Keycloak** (`[017]`): un **authorization server** (Keycloak) emite y firma el **JWT
+  de usuario** y da **identidad de servicio** a cada componente; la frontera **verifica** el JWT de
+  usuario **offline** contra el JWKS del realm (firma + `exp`/`iss`/`aud`). El JWT se entrega al agente
+  **fuera de banda** y nunca pasa por el modelo (Principio IV). Cierra **SEC-011** (identidad
+  autoafirmada). Ver [`specs/017-keycloak-identidades`](specs/017-keycloak-identidades/spec.md).
 
 El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
 (frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
@@ -101,6 +106,7 @@ flowchart LR
 > ⚠️ **Brechas** (ver [`WARNING.MD`](WARNING.MD)). **Usar solo con datos y entorno de prueba.**
 > - **SEC-001**: ✅ **Cerrada** por `008` — las cuentas ya se tokenizan (`id_ref` + enmascarado).
 > - **SEC-002**: el tramo gateway→MCP no lleva token de aplicación (se apoya en aislamiento de red).
+>   `017` lo está remediando (política JWT en el borde + token de servicio verificado); **en progreso**.
 > - **SEC-003**: ✅ **Cerrada** por `008` — las tarjetas (PAN) ya se tokenizan. Los flags de compras
 >   por internet / en el extranjero no son sensibles.
 > - **SEC-004**: la **salida** de movimientos viaja **en claro** (referencia de producto y **glosa**);
@@ -111,10 +117,17 @@ flowchart LR
 >   del movimiento sigue en claro y el nombre de comercio es inherente a la glosa. Pendiente: tokenizar
 >   la salida de movimientos.
 > - **SEC-005**: el tramo **MCP→tokenización** no verifica el token de aplicación en entorno de prueba
->   (se apoya en la red privada `manubank-vault`; análoga a SEC-002).
+>   (se apoya en la red privada `manubank-vault`; análoga a SEC-002). `017` la remedia (verificar
+>   app-token + exigir scope en el vault); **en progreso**.
 > - **SEC-006** (`[011]`): la **UI de Jaeger** se publica al host **sin autenticación** (solo prueba);
 >   las trazas no llevan PII ni contenido. (Y **SEC-007** queda *condicional*: pendiente de verificar
 >   en runtime que la versión fijada del gateway no capture el contenido de mensajes.)
+> - **SEC-011** (`[017]`): ✅ **Abordada** — el JWT de usuario lo emite **Keycloak** y la frontera lo
+>   **verifica** (firma RS256 + `exp`/`iss`/`aud`); un `sub` forjado o un JWT expirado se rechazan.
+>   Fuera de la ruta de prueba (`MANUBANK_AUTH_FAKE`), sin verificación configurada los servicios no
+>   arrancan (fail-closed).
+> - **SEC-012** (`[017]`): la **consola de admin de Keycloak** (<http://localhost:8080>) y los secretos
+>   del realm de prueba están **sin endurecer** (solo entorno de prueba; clase SEC-006).
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
@@ -139,10 +152,16 @@ cp .env.example .env
 # edita .env y pon ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-`.env` está en `.gitignore`. Sin `MANUBANK_JWT_SECRET` el agente corre en **modo prueba**
-(JWT sin verificar firma) y con `MANUBANK_CORE_FAKE=true` (core en memoria con clientes de
+`.env` está en `.gitignore`. Corre con `MANUBANK_CORE_FAKE=true` (core en memoria con clientes de
 prueba: `cli-001` tiene cuentas y tarjetas —una con compras por internet habilitadas y en el
 extranjero deshabilitadas, otra con un flag no informado—; `cli-002` no tiene ninguna).
+
+**Identidad (`[017]`)**: el JWT de usuario lo **emite y firma Keycloak** (authorization server) y la
+frontera lo **verifica** (firma RS256 + `exp`/`iss`/`aud` contra el JWKS del realm). El agente **no**
+autofirma tokens: el JWT se mina **fuera de banda** con `scripts/token_usuario.py` y se le pasa por
+`MANUBANK_DEMO_JWT` (ver el flujo de abajo). Fuera de ese flujo, sin `MANUBANK_OIDC_ISSUER` configurado
+los servicios **no arrancan** (fail-closed, cierra **SEC-011**); la ruta sin verificar queda **solo**
+para las pruebas unitarias offline (`MANUBANK_AUTH_FAKE=true`).
 
 La credencial de aplicación agente→gateway viene de `.env`: `MANUBANK_GATEWAY_APP_TOKEN` (la que
 envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el gateway). En
@@ -153,22 +172,28 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta la frontera + los MCP + el vault de tokenización y Redis + Jaeger (sin el agente todavía):
-docker compose up -d --build mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway jaeger
+# 1) Levanta Keycloak + la frontera + los MCP + el vault y Redis + Jaeger (sin el agente todavía):
+docker compose up -d --build keycloak mcp-cuentas mcp-tarjetas tokenizacion redis agentgateway jaeger
+#    [017] keycloak (authorization server) importa el realm de prueba (keycloak/realms/manubank-realm.json);
+#     multi-homeado en borde/interna/vault, NO es target del gateway (Principio X). Consola: http://localhost:8080
 #    (tokenizacion y redis viven en la red privada manubank-vault, solo alcanzable por los MCP;
 #     en Docker los MCP usan el vault REAL: MANUBANK_TOKENIZACION_FAKE=false)
 #    [011] Jaeger recibe las trazas del gateway; su UI (solo prueba) está en http://localhost:16686
 #    La ANTHROPIC_API_KEY la consume el servicio `agentgateway` (LLM Gateway), no el agente.
 
-# 2) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
+# 2) [017] Mina el JWT del usuario en Keycloak (direct-grant) y pásalo fuera de banda. El agente NO
+#    lo autofirma: sin MANUBANK_DEMO_JWT aborta con un mensaje claro.
+export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-001 --conv conv-demo-1)"
+
+# 3) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
 #    Nota: el servicio `agent` NO se construye en el paso 1; usa --build (o `docker compose build
 #    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
-docker compose run --rm --build agent "¿me muestras mis cuentas?"
-docker compose run --rm --build agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
+docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
+docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
 
-# 3) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
+# 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
 #    Necesita -it (TTY) y que `agent` reciba el flag -i como comando:
-docker compose run --rm --build -it agent -i
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 
 # 4) (opcional) Shell del contenedor para depurar (sobrescribe el entrypoint; el prompt `#` es de sh,
 #    NO acepta lenguaje natural). Dentro, para un mensaje suelto: python -m src.agent.main "mensaje"
@@ -177,9 +202,9 @@ docker compose run --build -it --entrypoint sh agent
 ```
 
 El compose ya conecta el agente al gateway (`MANUBANK_MCP_GATEWAY_URL=http://agentgateway:3000/mcp`),
-le pasa la credencial de aplicación y lee `ANTHROPIC_API_KEY` de `.env`. Usa un JWT de prueba de
-`cli-001` por defecto; para otro cliente, `docker compose run --rm -e MANUBANK_DEMO_JWT=<jwt> agent "..."`.
-`--build` solo es necesario tras cambiar el código del agente; si no, puedes omitirlo.
+le pasa la credencial de aplicación y lee `ANTHROPIC_API_KEY` de `.env`. `[017]` El **JWT del usuario**
+lo debes **minar en Keycloak** (paso 2) y propagar con `-e MANUBANK_DEMO_JWT`; para otro cliente, cambia
+el `--sub`/`--conv` del helper. `--build` solo es necesario tras cambiar el código del agente.
 
 En el **modo interactivo** (`-i`) mantienes una conversación con contexto entre mensajes; se sale con
 `salir` (o `Ctrl-D`):
@@ -207,10 +232,13 @@ agente contra el gateway ya levantado (paso 1 de arriba):
 
 ```bash
 set -a; source .env; set +a
+# [017] El MCP verifica el JWT contra Keycloak (JWKS): usa el token minado por el helper (paso 2),
+# no uno autofirmado (lo rechazaría con no_autenticado).
+export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-001 --conv conv-demo-1)"
 .venv/bin/python - <<'PY'
-import jwt, warnings; warnings.filterwarnings("ignore")
+import os, warnings; warnings.filterwarnings("ignore")
 from src.agent.clients.gateway_bridge import GatewayMcpBridge  # [014] cliente único (sesión persistente)
-j = jwt.encode({"sub":"cli-001","azp":"app","conversacionId":"c1"}, "clave-de-prueba", algorithm="HS256")
+j = os.environ["MANUBANK_DEMO_JWT"]  # [017] JWT real emitido por Keycloak
 url, tok = "http://localhost:3000/mcp", "token-de-prueba-agente"
 # [012] se invoca la tool por su nombre base; el JWT viaja como argumento `jwt_usuario`.
 # [014] GatewayMcpBridge mantiene UNA sesión viva; conviene cerrarla con .cerrar() al terminar.
@@ -235,11 +263,16 @@ del gateway; `[014]` añade reintentos y reconexión ante microcortes).
 > depurar el MCP de forma aislada, no para validar la arquitectura.
 
 ```bash
-# Terminal 1 — un MCP por HTTP (escucha en :8000/mcp); el de cuentas o el de tarjetas:
-MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
+# Terminal 1 — un MCP por HTTP (escucha en :8000/mcp); el de cuentas o el de tarjetas.
+#   [017] Sin Keycloak, activa la ruta de prueba (MANUBANK_AUTH_FAKE=true); si no, el MCP no arranca
+#   (fail-closed). En esa ruta el JWT no se verifica (solo depuración local).
+MANUBANK_AUTH_FAKE=true MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
 #   (o: .venv/bin/python -m src.mcp_tarjetas.server  |  .venv/bin/python -m src.mcp_reclamos.server)
-# Terminal 2 — agente apuntando directo al MCP (el MCP no exige credencial; la frontera se omite):
+# Terminal 2 — agente apuntando directo al MCP (el MCP no exige credencial; la frontera se omite).
+#   [017] En AUTH_FAKE basta un JWT HS256 de prueba; pásalo por MANUBANK_DEMO_JWT (el agente no lo autofirma):
 set -a; source .env; set +a
+MANUBANK_AUTH_FAKE=true \
+MANUBANK_DEMO_JWT="$(.venv/bin/python -c 'import jwt;print(jwt.encode({"sub":"cli-001","azp":"app","conversacionId":"c1"},"clave-de-prueba",algorithm="HS256"))')" \
 MANUBANK_MCP_GATEWAY_URL=http://localhost:8000 \
   .venv/bin/python -m src.agent.main "¿me muestras mis cuentas?"
 ```
@@ -257,6 +290,10 @@ almacén en memoria y reloj inyectado):
 .venv/bin/python -m pytest tests/unit/test_shared.py::test_validar_jwt_extrae_terna
 # cliente del gateway: sesión singleton, reintentos/reconexión, pool HTTP [014]
 .venv/bin/python -m pytest tests/integration/test_sesion_singleton.py tests/contract/test_cliente_reintentos.py tests/contract/test_cliente_pool_http.py
+# [017] identidad: verificación JWT (JWKS/RS256), proveedor de token de servicio, realm y SEC-011
+.venv/bin/python -m pytest tests/unit/test_verificacion.py tests/unit/test_cliente_credenciales.py \
+  tests/contract/test_verificacion_identidad.py tests/contract/test_keycloak_realm.py \
+  tests/integration/test_sec011_identidad_verificada.py
 ```
 
 El cliente del gateway (`GatewayMcpBridge`, `[014]`) mantiene **una** sesión MCP viva por proceso
@@ -266,13 +303,17 @@ y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.e
 `MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
 **stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
-Se espera **267 passed, 14 skipped, 2 xfailed**.
+Se espera **297 passed, 14 skipped, 2 xfailed** (las pruebas de identidad `[017]` corren **sin**
+Keycloak: usan un par RSA de prueba y un JWKS inyectado).
 
 - Los **14 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia). Incluyen la
   eval `[015]` de **cargos duplicados** (el agente consulta movimientos por producto con su `id_ref`).
 - Los **2 xfailed** son intencionales: las pruebas objetivo de **SEC-004** (movimientos en claro) y
   **SEC-008** (descripción de reclamo en claro) seguirán fallando hasta tokenizar/sanear esas salidas.
+- `[017]` **SEC-011** (identidad de usuario autoafirmada) queda cubierta a nivel de código:
+  `tests/integration/test_sec011_identidad_verificada.py` afirma que, con verificación activa, un `sub`
+  **forjado** o un JWT **expirado** se rechazan con `no_autenticado` **sin** tocar el core.
 - **SEC-001** (cuentas) y **SEC-003** (tarjetas) quedaron **cerradas** por `008`: sus pruebas
   objetivo (`tests/integration/test_sec00{1,3}_datos_en_claro.py`) ahora afirman la **no exposición**
   y pasan.

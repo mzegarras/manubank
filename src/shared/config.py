@@ -30,6 +30,21 @@ class Config:
     # Seguridad del JWT de usuario
     jwt_secret: str | None
     jwt_algoritmo: str
+    # [017] Authorization server (Keycloak). Verificación OFFLINE del JWT de usuario y de los
+    # tokens de aplicación contra el JWKS del realm (D1/D2). Audiencias por consumidor para no
+    # confundir credenciales (FR-010). Ver data-model.md §4.
+    oidc_issuer: str | None  # emisor del realm; base de JWKS/token URL y claim `iss` esperado
+    oidc_jwks_url: str | None  # claves públicas; default {issuer}/protocol/openid-connect/certs
+    oidc_token_url: str | None  # client-credentials; default {issuer}/protocol/openid-connect/token
+    jwt_audience: str | None  # `aud` esperada del JWT de USUARIO en esta frontera
+    app_token_audience: (
+        str | None
+    )  # `aud` esperada del APP-TOKEN entrante (manubank-mcp|manubank-vault)
+    oidc_client_id: str | None  # identidad de servicio del componente (egress, client-credentials)
+    oidc_client_secret: str | None  # secreto del cliente (por entorno, nunca en código)
+    # [017] Ruta de prueba explícita: desactiva verificación/middleware y el guardia fail-closed.
+    # SEGURO POR DEFECTO (false): fuera de prueba, sin OIDC configurado, el servicio NO arranca (D3).
+    auth_fake: bool
     # Modo de datos de prueba: usa un core en memoria en vez de HTTP real.
     core_fake: bool
     # Servicio de tokenización ([008], servicio interno; NUNCA en el Gateway, Principio X).
@@ -57,6 +72,29 @@ class Config:
         """Solo se puede verificar la firma si hay secreto configurado."""
         return bool(self.jwt_secret)
 
+    @property
+    def oidc_configurado(self) -> bool:
+        """[017] Hay authorization server para verificación offline (issuer + JWKS)."""
+        return bool(self.oidc_issuer and (self.oidc_jwks_url or self.oidc_issuer))
+
+    @property
+    def jwks_url_efectiva(self) -> str | None:
+        """[017] JWKS explícito o derivado del issuer (Keycloak OIDC discovery estándar)."""
+        if self.oidc_jwks_url:
+            return self.oidc_jwks_url
+        if self.oidc_issuer:
+            return f"{self.oidc_issuer.rstrip('/')}/protocol/openid-connect/certs"
+        return None
+
+    @property
+    def token_url_efectiva(self) -> str | None:
+        """[017] Token endpoint (client-credentials) explícito o derivado del issuer."""
+        if self.oidc_token_url:
+            return self.oidc_token_url
+        if self.oidc_issuer:
+            return f"{self.oidc_issuer.rstrip('/')}/protocol/openid-connect/token"
+        return None
+
 
 def cargar_config() -> Config:
     return Config(
@@ -75,6 +113,16 @@ def cargar_config() -> Config:
         gateway_app_token=os.getenv("MANUBANK_GATEWAY_APP_TOKEN"),
         jwt_secret=os.getenv("MANUBANK_JWT_SECRET"),
         jwt_algoritmo=os.getenv("MANUBANK_JWT_ALG", "HS256"),
+        # [017] OIDC / Keycloak (vacío/ausente ⇒ None). Sin estos y sin MANUBANK_AUTH_FAKE=true,
+        # el guardia de arranque rechaza operar (fail-closed, D3).
+        oidc_issuer=(os.getenv("MANUBANK_OIDC_ISSUER") or None),
+        oidc_jwks_url=(os.getenv("MANUBANK_OIDC_JWKS_URL") or None),
+        oidc_token_url=(os.getenv("MANUBANK_OIDC_TOKEN_URL") or None),
+        jwt_audience=(os.getenv("MANUBANK_JWT_AUDIENCE") or None),
+        app_token_audience=(os.getenv("MANUBANK_APP_TOKEN_AUDIENCE") or None),
+        oidc_client_id=(os.getenv("MANUBANK_OIDC_CLIENT_ID") or None),
+        oidc_client_secret=(os.getenv("MANUBANK_OIDC_CLIENT_SECRET") or None),
+        auth_fake=os.getenv("MANUBANK_AUTH_FAKE", "false").lower() in ("1", "true", "yes"),
         core_fake=os.getenv("MANUBANK_CORE_FAKE", "true").lower() in ("1", "true", "yes"),
         # [008] El MCP tokeniza el número contra el vault interno (no vía Gateway).
         tokenizacion_url=os.getenv("MANUBANK_TOKENIZACION_URL", "http://localhost:9002"),

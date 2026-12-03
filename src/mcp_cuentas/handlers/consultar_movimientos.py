@@ -36,7 +36,8 @@ from src.mcp_cuentas.models import ResumenMovimientoCuenta, TipoCuenta
 from src.shared import auditoria
 from src.shared.identificadores import normalizar_numero
 from src.shared.paginacion import TAMANO_PAGINA, paginar
-from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
 from src.shared.tokenizacion_cliente import (
     ClienteTokenizacion,
     ReferenciaNoValida,
@@ -94,6 +95,8 @@ def consultar_movimientos_cuenta(
     tokenizador: ClienteTokenizacion,
     jwt_secret: str | None,
     jwt_algoritmo: str,
+    # [017] Verificador de identidad inyectable; si no se provee, ruta de prueba (sin firma/HS).
+    verificador: VerificadorJwt | None = None,
     ahora: datetime,
     id_ref: str,
     desde: int = 0,
@@ -102,7 +105,9 @@ def consultar_movimientos_cuenta(
 
     # 1. Validar contexto de seguridad (FR-008 / INV-AMV3).
     try:
-        contexto = validar_jwt(jwt_usuario, secret=jwt_secret, algoritmo=jwt_algoritmo)
+        contexto = (
+            verificador or VerificadorSinFirma(secret=jwt_secret, algoritmo=jwt_algoritmo)
+        ).validar(jwt_usuario)
     except ContextoInvalido:
         auditoria.registrar(
             contexto=None,

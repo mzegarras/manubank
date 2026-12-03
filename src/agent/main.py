@@ -1,16 +1,17 @@
 """Entrypoint CLI del agente (demo).
 
 Construye el agente (LangChain + Claude), lo conecta a los MCP vía la URL del Gateway, y
-responde. La identidad (JWT de usuario) se toma del entorno como contexto de seguridad de la
-conversación — en un entorno real la emite el login del banco.
+responde. [017] La identidad (JWT de usuario) la **emite el authorization server** (Keycloak) y se
+entrega al agente FUERA DE BANDA por entorno (`MANUBANK_DEMO_JWT`); el agente no autofirma tokens ni
+pasa el JWT por el modelo (Principio IV). Mina el token con `scripts/token_usuario.py`.
 
 Uso:
+    export MANUBANK_DEMO_JWT="$(python scripts/token_usuario.py --sub cli-001 --conv conv-demo-1)"
     python -m src.agent.main "¿me muestras mis cuentas?"   # un solo mensaje y termina
     python -m src.agent.main -i                            # chat interactivo (REPL)
-    MANUBANK_DEMO_JWT=<jwt> python -m src.agent.main -i
 
-Variables relevantes: ANTHROPIC_API_KEY (Claude), MANUBANK_MCP_GATEWAY_URL (MCP),
-MANUBANK_DEMO_JWT (JWT de usuario de prueba).
+Variables relevantes: MANUBANK_MCP_GATEWAY_URL (MCP), MANUBANK_LLM_GATEWAY_URL (modelo),
+MANUBANK_DEMO_JWT (JWT de usuario emitido por Keycloak, provisto fuera de banda).
 """
 
 from __future__ import annotations
@@ -18,8 +19,6 @@ from __future__ import annotations
 import logging
 import os
 import sys
-
-import jwt
 
 from src.agent.aplicacion import obtener_app
 from src.agent.app import construir_agente
@@ -52,16 +51,21 @@ class _SilenciarRuidoCierreMcp(logging.Filter):
         return not any(s in record.getMessage() for s in self._RUIDO)
 
 
-def _jwt_demo() -> str:
-    """JWT de prueba (cliente cli-001) si no se provee uno por entorno. Solo para demo."""
+def _jwt_usuario() -> str:
+    """JWT de usuario **emitido por el authorization server** (Keycloak), provisto FUERA DE BANDA.
+
+    [017] El usuario/borde lo mina con `scripts/token_usuario.py` (direct-grant) y lo entrega al
+    agente por entorno (`MANUBANK_DEMO_JWT`); nunca pasa por el modelo (Principio IV). El agente NO
+    fabrica ni autofirma tokens ni maneja credenciales del usuario: si no se provee, aborta.
+    """
     provisto = os.getenv("MANUBANK_DEMO_JWT")
-    if provisto:
-        return provisto
-    return jwt.encode(
-        {"sub": "cli-001", "azp": "app-agente-demo", "conversacionId": "conv-demo-1"},
-        "clave-de-prueba",
-        algorithm="HS256",
-    )
+    if not provisto:
+        raise SystemExit(
+            "Falta MANUBANK_DEMO_JWT: mina el JWT de usuario con el authorization server, p. ej.\n"
+            '  export MANUBANK_DEMO_JWT="$(python scripts/token_usuario.py --sub cli-001 '
+            '--conv conv-demo-1)"'
+        )
+    return provisto
 
 
 def _conversacion_id_demo(jwt_usuario: str, config) -> str | None:
@@ -90,7 +94,7 @@ def _construir_agente_demo():
     if not url_mcp.endswith("/mcp"):
         url_mcp = f"{url_mcp}/mcp"
 
-    jwt_usuario = _jwt_demo()
+    jwt_usuario = _jwt_usuario()
     # [011] conversacionId para la cabecera x-conversation-id de correlación de trazas (INV-A6).
     conv_id = _conversacion_id_demo(jwt_usuario, config)
 

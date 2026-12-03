@@ -1,0 +1,94 @@
+"""Contract test del realm export de Keycloak (`[017]`, contracts/keycloak-realm.md).
+
+Valida la ESTRUCTURA del realm versionado (sin levantar Keycloak): clientes de servicio, scopes por
+MCP, audiencias por consumidor y usuario de prueba con la terna. INV-K17..K20.
+"""
+
+from __future__ import annotations
+
+import json
+import pathlib
+
+import pytest
+
+_REALM = pathlib.Path(__file__).resolve().parents[2] / "keycloak" / "realms" / "manubank-realm.json"
+
+
+@pytest.fixture(scope="module")
+def realm() -> dict:
+    return json.loads(_REALM.read_text())
+
+
+@pytest.fixture(scope="module")
+def clientes(realm) -> dict:
+    return {c["clientId"]: c for c in realm["clients"]}
+
+
+def _audiencias(cliente: dict) -> set[str]:
+    aud = set()
+    for m in cliente.get("protocolMappers", []):
+        if m.get("protocolMapper") == "oidc-audience-mapper":
+            aud.add(m["config"]["included.custom.audience"])
+    return aud
+
+
+def test_inv_k17_clientes_de_servicio_y_usuario(clientes):
+    servicio = [
+        "agente-manubank",
+        "gateway-manubank",
+        "mcp-cuentas",
+        "mcp-tarjetas",
+        "mcp-reclamos",
+    ]
+    for cid in servicio:
+        assert cid in clientes, f"falta cliente de servicio {cid}"
+        c = clientes[cid]
+        assert c["serviceAccountsEnabled"] is True
+        assert c["standardFlowEnabled"] is False
+        assert c["publicClient"] is False
+    # Cliente de usuario direct-grant.
+    assert clientes["app-agente"]["directAccessGrantsEnabled"] is True
+
+
+def test_inv_k19_scopes_de_vault_minimo_privilegio(clientes):
+    assert set(clientes["mcp-cuentas"]["defaultClientScopes"]) == {
+        "tokens:cuenta:emitir",
+        "tokens:cuenta:resolver",
+    }
+    assert set(clientes["mcp-tarjetas"]["defaultClientScopes"]) == {
+        "tokens:tarjeta:emitir",
+        "tokens:tarjeta:resolver",
+    }
+    # mcp-reclamos NO tokeniza ⇒ sin scopes de vault.
+    assert "defaultClientScopes" not in clientes["mcp-reclamos"] or not clientes[
+        "mcp-reclamos"
+    ].get("defaultClientScopes")
+
+
+def test_inv_k20_audiencias_por_consumidor(clientes):
+    assert _audiencias(clientes["agente-manubank"]) == {"manubank-gateway"}
+    assert _audiencias(clientes["gateway-manubank"]) == {"manubank-mcp"}
+    assert _audiencias(clientes["mcp-cuentas"]) == {"manubank-vault"}
+    assert _audiencias(clientes["mcp-tarjetas"]) == {"manubank-vault"}
+    assert _audiencias(clientes["mcp-reclamos"]) == {"manubank-mcp"}
+
+
+def test_inv_k19_scopes_declarados_en_el_realm(realm):
+    nombres = {s["name"] for s in realm["clientScopes"]}
+    assert {
+        "tokens:cuenta:emitir",
+        "tokens:cuenta:resolver",
+        "tokens:tarjeta:emitir",
+        "tokens:tarjeta:resolver",
+    } <= nombres
+
+
+def test_inv_k18_usuario_de_prueba_con_terna(realm, clientes):
+    usuarios = {u["username"]: u for u in realm["users"]}
+    assert "cli-001" in usuarios
+    u = usuarios["cli-001"]
+    assert u["id"] == "cli-001"  # sub alineado con las fixtures del core fake
+    assert u["attributes"]["conversacionId"] == ["conv-demo-1"]
+    # El cliente app-agente proyecta conversacionId al claim (mapper).
+    mappers = {m["name"] for m in clientes["app-agente"].get("protocolMappers", [])}
+    assert "conversacionId" in mappers

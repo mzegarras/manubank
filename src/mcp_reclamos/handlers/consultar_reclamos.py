@@ -19,7 +19,8 @@ from datetime import datetime
 from src.mcp_reclamos.clients.core_reclamos import CoreNoDisponible, CoreReclamosClient
 from src.mcp_reclamos.models import ResumenReclamo
 from src.shared import auditoria
-from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
 
 _OPERACION = "consultar_reclamos"
 
@@ -37,13 +38,17 @@ def consultar_reclamos(
     core: CoreReclamosClient,
     jwt_secret: str | None,
     jwt_algoritmo: str,
+    # [017] Verificador de identidad inyectable; si no se provee, ruta de prueba (sin firma/HS).
+    verificador: VerificadorJwt | None = None,
     ahora: datetime,
 ) -> RespuestaConsultar:
     timestamp = ahora.isoformat()
 
     # 1. Validar contexto de seguridad.
     try:
-        contexto = validar_jwt(jwt_usuario, secret=jwt_secret, algoritmo=jwt_algoritmo)
+        contexto = (
+            verificador or VerificadorSinFirma(secret=jwt_secret, algoritmo=jwt_algoritmo)
+        ).validar(jwt_usuario)
     except ContextoInvalido:
         auditoria.registrar(
             contexto=None,

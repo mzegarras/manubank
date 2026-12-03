@@ -23,7 +23,8 @@ import jwt as _jwt
 from fastapi import FastAPI, Header, HTTPException, Response
 
 from src.shared.config import cargar_config
-from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import verificador_desde_config
 from src.tokenizacion.almacen import AlmacenRedis
 from src.tokenizacion.enmascarado import cargar_mascaras
 from src.tokenizacion.models import (
@@ -46,10 +47,22 @@ _vault = VaultTokenizacion(
 
 app = FastAPI(title="Servicio de tokenización ManuBank", version="0.5.0")
 
+# [017] Verificador de identidad del usuario (JWKS/OIDC o ruta de prueba). Perezoso: no se construye
+# en import (evita disparar el fail-closed al importar el módulo en tests que no levantan Keycloak).
+# El vault exige la audiencia del app-token entrante (manubank-vault) cuando verifica el app-token.
+_verificador_cache = None
+
+
+def _obtener_verificador():
+    global _verificador_cache
+    if _verificador_cache is None:
+        _verificador_cache = verificador_desde_config(_config)
+    return _verificador_cache
+
 
 def _contexto(x_user_token: str | None):
     try:
-        return validar_jwt(x_user_token, secret=_config.jwt_secret, algoritmo=_config.jwt_algoritmo)
+        return _obtener_verificador().validar(x_user_token)
     except ContextoInvalido as exc:
         raise HTTPException(status_code=401, detail="NO_AUTENTICADO") from exc
 
@@ -130,6 +143,9 @@ def cerrar_conversacion(conversacion_id: str) -> Response:
 
 if __name__ == "__main__":
     import uvicorn
+
+    # [017] Fail-closed de arranque: aborta si no hay verificación configurada fuera de modo prueba.
+    _obtener_verificador()
 
     uvicorn.run(
         app,

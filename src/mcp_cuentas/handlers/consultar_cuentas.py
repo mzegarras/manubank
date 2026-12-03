@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasClient, CoreNoDisponible
 from src.mcp_cuentas.models import ResumenCuenta, TipoCuenta
 from src.shared import auditoria
-from src.shared.seguridad.contexto import ContextoInvalido, validar_jwt
+from src.shared.seguridad.contexto import ContextoInvalido
+from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
 from src.shared.tokenizacion_cliente import ClienteTokenizacion, TokenizacionNoDisponible
 
 
@@ -37,11 +38,15 @@ def consultar_cuentas(
     tokenizador: ClienteTokenizacion,
     jwt_secret: str | None,
     jwt_algoritmo: str,
+    # [017] Verificador de identidad inyectable; si no se provee, ruta de prueba (sin firma/HS).
+    verificador: VerificadorJwt | None = None,
     timestamp: str,
 ) -> RespuestaConsulta:
     # 1. Validar contexto de seguridad (FR-004 / INV-3).
     try:
-        contexto = validar_jwt(jwt_usuario, secret=jwt_secret, algoritmo=jwt_algoritmo)
+        contexto = (
+            verificador or VerificadorSinFirma(secret=jwt_secret, algoritmo=jwt_algoritmo)
+        ).validar(jwt_usuario)
     except ContextoInvalido:
         auditoria.registrar(
             contexto=None,

@@ -17,11 +17,16 @@
 #                       gateway están aquí → el vault solo es alcanzable por los MCP, Principio X)
 #   - manubank-observabilidad: agentgateway + jaeger ([011]; el agente NO está aquí → Jaeger no
 #                       le abre ruta a MCP/vault, FR-013)
+#   - [017] keycloak se MULTI-HOMEA en borde+interna+vault (NO en observabilidad, NO target del
+#           gateway). Multi-homear un contenedor NO enruta tráfico entre sus redes: el agente sigue
+#           solo en borde (alcanza gateway + keycloak) y NO puede alcanzar MCP/vault (Principio X).
 #
 # ⚠️ SEC-001/003 CERRADAS ([008]): los MCP tokenizan el número contra el vault; el agente ya no ve PII.
 # ⚠️ SEC-002 (WARNING.MD): tramo gateway→MCP sin token de aplicación (defensa por red interna).
 # ⚠️ SEC-005 (WARNING.MD): tramo MCP→tokenización sin token de aplicación verificado (red privada).
 # ⚠️ SEC-006 ([011], WARNING.MD): la UI de Jaeger se publica al host sin autenticación (solo prueba).
+# ⚠️ SEC-012 ([017], WARNING.MD): la consola de admin de Keycloak y los secretos del realm de prueba
+#    están sin endurecer (solo entorno de prueba; clase SEC-006).
 
 services:
   # MCP de Cuentas: publica consultar_cuentas por streamable-http. Solo alcanzable por el
@@ -39,7 +44,14 @@ services:
       MANUBANK_TOKENIZACION_FAKE: "false"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
       MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
-      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+      # [017] Identidad de servicio (client-credentials) + verificación OIDC del JWT de usuario
+      # contra el JWKS del realm (US1). El JWT de usuario se mina con scripts/token_usuario.py
+      # (Keycloak) y se entrega al agente fuera de banda; NO se autofirman tokens de prueba.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_OIDC_CLIENT_ID: mcp-cuentas
+      MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_CUENTAS:-secreto-mcp-cuentas-prueba}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna) y el vault (vault).
     depends_on:
@@ -64,7 +76,14 @@ services:
       MANUBANK_TOKENIZACION_FAKE: "false"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
       MANUBANK_TOKENIZACION_APP_TOKEN: ${MANUBANK_TOKENIZACION_APP_TOKEN:-token-de-prueba-tokenizacion}
-      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+      # [017] Identidad de servicio (client-credentials) + verificación OIDC del JWT de usuario
+      # contra el JWKS del realm (US1). El JWT de usuario se mina con scripts/token_usuario.py
+      # (Keycloak) y se entrega al agente fuera de banda; NO se autofirman tokens de prueba.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_OIDC_CLIENT_ID: mcp-tarjetas
+      MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_TARJETAS:-secreto-mcp-tarjetas-prueba}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
     # Sin `ports:` a propósito (FR-006): sin puerto de host; depuración vía `docker exec`.
     depends_on:
       - tokenizacion
@@ -86,7 +105,14 @@ services:
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
       MANUBANK_CORE_FAKE: "true"
-      # MANUBANK_JWT_SECRET: ""   # vacío = modo prueba (sin verificar firma del JWT)
+      # [017] Identidad de servicio (client-credentials) + verificación OIDC del JWT de usuario
+      # contra el JWKS del realm (US1). El JWT de usuario se mina con scripts/token_usuario.py
+      # (Keycloak) y se entrega al agente fuera de banda; NO se autofirman tokens de prueba.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_OIDC_CLIENT_ID: mcp-reclamos
+      MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_RECLAMOS:-secreto-mcp-reclamos-prueba}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp
     # Sin `ports:` a propósito: sin puerto de host; depuración vía `docker exec`.
     networks:
       - manubank-interna
@@ -102,6 +128,11 @@ services:
       MANUBANK_TOKENIZACION_HOST: 0.0.0.0
       MANUBANK_TOKENIZACION_PORT: "9002"
       MANUBANK_REDIS_URL: redis://redis:6379/0
+      # [017] El vault verifica el JWT de usuario (X-User-Token) contra el JWKS del realm; la
+      # exigencia del app-token entrante (aud manubank-vault) + scope es T034 (pendiente).
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-manubank}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-vault
     depends_on:
       - redis
     networks:
@@ -182,6 +213,12 @@ services:
       MANUBANK_MCP_GATEWAY_URL: http://agentgateway:3000/mcp
       # Credencial de aplicación agente→gateway (FR-011). Debe coincidir con la del gateway.
       MANUBANK_GATEWAY_APP_TOKEN: ${MANUBANK_GATEWAY_APP_TOKEN:-token-de-prueba-agente}
+      # [017] Identidad de servicio del agente ante el gateway (client-credentials). El cableado
+      # de obtención del token (ProveedorTokenServicio en el bridge) es T027 (pendiente); estas
+      # vars dejan lista la identidad.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_OIDC_CLIENT_ID: agente-manubank
+      MANUBANK_OIDC_CLIENT_SECRET: ${MANUBANK_OIDC_SECRET_AGENTE:-secreto-agente-prueba}
       # [011] El modelo también sale por el gateway (LLM Gateway). El bloque `llm` del gateway
       # escucha en su PROPIO bind (:4000), distinto del MCP (:3000) — ver logs "started bind".
       # base_url sin /v1/messages (lo añade el SDK). Credencial = token de aplicación, no la clave real.
@@ -198,6 +235,32 @@ services:
         condition: service_started
     networks:
       - manubank-borde
+
+  # [017] Keycloak — authorization server. Emite/firma el JWT de usuario (direct-grant, helper de
+  # prueba) y los tokens de aplicación de servicio (client-credentials), y publica su JWKS para la
+  # verificación OFFLINE. Importa el realm versionado (keycloak/realms/manubank-realm.json) con
+  # --import-realm. MULTI-HOMEADO en borde+interna+vault para que cada componente lo alcance SIN
+  # co-locar agente↔MCP (Principio X). NO es target del gateway. Imagen con tag fijado (reproducible).
+  # ⚠️ SEC-012: admin sin endurecer y secretos de realm en claro — SOLO entorno de prueba.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      # Credenciales de admin de prueba (SEC-012). No usar en producción.
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_ADMIN_PASSWORD:-admin}
+      KC_HTTP_PORT: "8080"
+      # Issuer estable para que iss coincida con MANUBANK_OIDC_ISSUER de los servicios.
+      KC_HOSTNAME_STRICT: "false"
+    volumes:
+      - ./keycloak/realms:/opt/keycloak/data/import:ro
+    ports:
+      # ⚠️ Consola de admin / API en :8080 publicada al host SOLO para pruebas locales (SEC-012).
+      - "8080:8080"
+    networks:
+      - manubank-borde
+      - manubank-interna
+      - manubank-vault
 
 networks:
   manubank-borde:
