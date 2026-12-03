@@ -139,6 +139,17 @@ aplicación verificado; apoyo en aislamiento de red: el MCP vive en `manubank-in
 host). No empeora la brecha ni cambia su remediación. El MCP de reclamos **no** se une a
 `manubank-vault` (no tokeniza), por lo que no amplía la superficie del vault (SEC-005).
 
+**Nota aditiva [017] — `017-keycloak-identidades` (remediación PARCIAL, en progreso)**: `017`
+introduce el **authorization server** que faltaba (Keycloak) y las **identidades de servicio**
+(client-credentials) de agente/gateway/MCPs, además del verificador JWKS transversal y el
+`ProveedorTokenServicio`. Con ello, la parte de la remediación comprometida relativa al **token de
+aplicación firmado** queda **habilitada a nivel de plataforma**. **Pendiente** (US2/US3 de `017`, aún
+no cableado/validado en el stack vivo): la **política JWT de borde** en agentgateway (agente→gateway)
+y el **backend-auth gateway→MCP** + **middleware de verificación** en los MCP (rechazar invocación sin
+app-token verificable). El **mTLS** entre servicios sigue fuera de alcance. Por tanto SEC-002
+**permanece abierta** hasta completar esos tramos; `017` deja el realm, el verificador y el proveedor
+listos para cerrarla.
+
 ---
 
 ## SEC-003 — Datos de tarjeta en claro hacia el LLM
@@ -350,6 +361,15 @@ movimientos invocan contra el vault (`009-movimientos-idref`): mismo tramo MCP�
 relajado en entorno de prueba (sin verificar el token de aplicación; apoyo en la red privada
 `manubank-vault`). Misma condición de uso y misma remediación.
 
+**Nota aditiva [017] — `017-keycloak-identidades` (remediación PARCIAL, en progreso)**: `017`
+introduce el **authorization server** (Keycloak) que firma el token de aplicación del MCP con **scopes
+por tipo** (`tokens:{tipo}:{emitir|resolver}`, un cliente de servicio por MCP) — justo lo que la
+remediación comprometida pedía. **Pendiente** (US2/US3 de `017`, sin cablear/validar en el stack vivo):
+que `TokenizacionHttp` obtenga el token vía `ProveedorTokenServicio` y que el vault **verifique** ese
+app-token (JWKS, `aud=manubank-vault`) y **exija el scope** (eliminar la rama relajada `scopes None ⇒
+permitido`). Más mTLS (fuera de alcance). SEC-005 **permanece abierta** hasta cablear esos pasos; el
+realm con los scopes y el verificador ya existen.
+
 ## SEC-006 — UI de Jaeger expuesta al host sin autenticación (solo entorno de prueba)
 
 - **Severidad**: Media
@@ -543,7 +563,7 @@ con la prueba de type-mismatch descrita arriba.
 ## SEC-011 — JWT de usuario sin verificación de firma en modo prueba: identidad autoafirmada (sub forjable) y `exp` no validado
 
 - **Severidad**: Alta
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** por `017` (en el entorno compuesto con Keycloak). Ver *Nota de cierre [017]* al final de la ficha.
 - **Fecha de registro**: 2026-12-02
 - **Feature / módulo**: Transversal (`src/shared/seguridad/contexto.py`); hallazgo de auditoría, revisión 2026-12-02
 - **Principio incumplido**: IV — Identidad desde la sesión / V — Controles fuera del modelo (la
@@ -585,6 +605,52 @@ no-prueba **rechace** operar sin secreto, en vez de degradar silenciosamente a "
 **Detección / verificación**: Revisión de código. Verificable con una prueba que, con `secret`
 configurado, rechace (`no_autenticado`) un JWT con firma inválida y uno expirado; y que afirme que el
 modo sin secreto queda confinado al entorno de prueba.
+
+**Nota de cierre [017] — `017-keycloak-identidades`**: se introduce un **authorization server**
+(Keycloak) que emite y **firma** el JWT de usuario, y un **`VerificadorJwt`** transversal
+(`src/shared/seguridad/verificacion.py`, `VerificadorOIDC`) que lo **verifica offline** contra el JWKS
+del realm (firma RS256 + `exp`/`nbf` + `iss` + `aud`), inyectado en los handlers de los 3 MCP y en el
+`_contexto` del vault. La fábrica `verificador_desde_config` es **fail-closed**: fuera de la ruta de
+prueba explícita (`MANUBANK_AUTH_FAKE=true`), sin OIDC configurado el servicio **no arranca** (guardia
+en el entrypoint). El agente deja de autofirmar el JWT demo (se mina con `scripts/token_usuario.py`,
+direct-grant). Verificado con `tests/integration/test_sec011_identidad_verificada.py` (un `sub`
+forjado o un JWT expirado ⇒ `no_autenticado` **sin** tocar el core) + `tests/unit/test_verificacion.py`
+(INV-K1..K8). La ruta `verify_signature=False` **solo** persiste tras `MANUBANK_AUTH_FAKE=true`, para
+las pruebas unitarias offline. Queda **cerrada** en el entorno compuesto; un despliegue sin Keycloak y
+sin el flag de prueba, al ser fail-closed, no opera.
+
+---
+
+## SEC-012 — Consola de admin de Keycloak y secretos del realm de prueba sin endurecer (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-03
+- **Feature / módulo**: `017-keycloak-identidades` (`docker-compose.yml`, `keycloak/realms/manubank-realm.json`)
+- **Principio incumplido**: X — Frontera de confianza (parcial: un componente de identidad con
+  superficie de administración expuesta en el entorno de prueba). Misma clase que **SEC-006** (UI de
+  Jaeger sin auth).
+
+**Descripción**: El servicio `keycloak` se levanta con `start-dev` y publica su consola/API de admin
+en `http://localhost:8080` con credenciales de bootstrap de prueba (`admin`/`admin` por defecto). El
+realm versionado (`keycloak/realms/manubank-realm.json`) incluye **secretos de cliente en claro**
+(`secreto-mcp-cuentas-prueba`, etc.) y un **usuario de prueba** con contraseña fija. Es reproducible y
+cómodo para validar el flujo, pero no apto para producción.
+
+**Impacto**: Quien alcance `:8080` puede administrar el realm (crear clientes, cambiar mappers,
+resetear credenciales). En el entorno de prueba el puerto se publica solo al host local; los secretos
+de cliente son ficticios y el realm es de datos de prueba. No afecta la verificación en sí (el JWKS y
+la firma siguen siendo válidos), pero la superficie de administración no está protegida.
+
+**Condición de uso**: Aceptable **solo** en entorno de prueba local. Para producción: no publicar la
+consola de admin al host, usar `start` (no `start-dev`), credenciales de admin fuertes, secretos de
+cliente por gestor de secretos (no en el export versionado) y TLS.
+
+**Remediación comprometida**: Endurecer el despliegue de Keycloak (sin admin expuesta, secretos fuera
+del repo, TLS) junto con el cierre de SEC-002/SEC-005 (mTLS entre servicios).
+
+**Detección / verificación**: Revisión del `docker-compose.yml` (`keycloak` publica `8080`, usa
+`start-dev`) y del realm export (secretos/usuario de prueba en claro).
 
 ---
 

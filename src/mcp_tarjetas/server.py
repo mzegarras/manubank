@@ -23,6 +23,7 @@ from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimiento
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
 from src.shared.config import cargar_config
+from src.shared.seguridad.verificacion import verificador_desde_config
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
@@ -43,6 +44,20 @@ def _construir_tokenizador():
 
 
 _tokenizador = _construir_tokenizador()
+
+
+# [017] Verificador de identidad (JWKS/OIDC o ruta de prueba). Construcción PEREZOSA: no se crea en
+# la importación del módulo para no disparar el guardia fail-closed durante la introspección de
+# `tools/list` en evals; se materializa en la primera invocación real y en el arranque (__main__).
+_verificador_cache = None
+
+
+def _obtener_verificador():
+    global _verificador_cache
+    if _verificador_cache is None:
+        _verificador_cache = verificador_desde_config(_config)
+    return _verificador_cache
+
 
 mcp = MCPServer("mcp-tarjetas")
 
@@ -91,6 +106,7 @@ def consultar_tarjetas_tool(
         tokenizador=_tokenizador,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
+        verificador=_obtener_verificador(),
         timestamp=datetime.now(UTC).isoformat(),
     )
     salida = {
@@ -173,6 +189,7 @@ def consultar_movimientos_tarjeta_tool(
         tokenizador=_tokenizador,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
+        verificador=_obtener_verificador(),
         ahora=datetime.now(UTC),
         id_ref=id_ref,
         desde=desde,
@@ -194,6 +211,9 @@ def consultar_movimientos_tarjeta_tool(
 
 
 if __name__ == "__main__":
+    # [017] Fail-closed de arranque (D3/FR-011a): si no hay verificación configurada fuera de modo
+    # prueba, _obtener_verificador() lanza ConfiguracionInsegura y el servicio NO arranca.
+    _obtener_verificador()
     # Transporte configurable: 'stdio' para local/Gateway por stdio; 'streamable-http'
     # para correr como servicio en Docker. Host 0.0.0.0 para ser alcanzable entre contenedores.
     transporte = os.getenv("MANUBANK_MCP_TRANSPORT", "stdio")

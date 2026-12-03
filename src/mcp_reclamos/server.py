@@ -29,8 +29,20 @@ from src.mcp_reclamos.handlers.preparar_reclamo import preparar_reclamo
 from src.mcp_reclamos.handlers.presentar_reclamo import presentar_reclamo
 from src.mcp_reclamos.models import Motivo
 from src.shared.config import cargar_config
+from src.shared.seguridad.verificacion import verificador_desde_config
 
 _config = cargar_config()
+
+
+# [017] Verificador de identidad (perezoso; ver nota en los otros servidores MCP).
+_verificador_cache = None
+
+
+def _obtener_verificador():
+    global _verificador_cache
+    if _verificador_cache is None:
+        _verificador_cache = verificador_desde_config(_config)
+    return _verificador_cache
 
 
 def _ids_validos_demo() -> dict[str, set[str]]:
@@ -120,6 +132,7 @@ def preparar_reclamo_tool(
         almacen=_almacen,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
+        verificador=_obtener_verificador(),
         ahora=datetime.now(UTC),
     )
     salida = {
@@ -161,6 +174,7 @@ def presentar_reclamo_tool(
         almacen=_almacen,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
+        verificador=_obtener_verificador(),
         ahora=datetime.now(UTC),
     )
     salida = {
@@ -199,6 +213,7 @@ def consultar_reclamos_tool(
         core=_core,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
+        verificador=_obtener_verificador(),
         ahora=datetime.now(UTC),
     )
     salida = {
@@ -210,6 +225,9 @@ def consultar_reclamos_tool(
 
 
 if __name__ == "__main__":
+    # [017] Fail-closed de arranque (D3/FR-011a): si no hay verificación configurada fuera de modo
+    # prueba, _obtener_verificador() lanza ConfiguracionInsegura y el servicio NO arranca.
+    _obtener_verificador()
     transporte = os.getenv("MANUBANK_MCP_TRANSPORT", "stdio")
     if transporte == "streamable-http":
         mcp.run(
