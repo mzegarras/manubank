@@ -45,6 +45,11 @@ Resultado = Literal[
     "token_invalido",  # [008] resolución de un id_ref inválido/expirado/ajeno (neutro, sin revelar causa)
     "reclamo_creado",  # [013] se registró un reclamo (primera operación con efecto)
     "sin_reclamos",  # [013] el cliente no tiene reclamos registrados
+    "pago_preparado",  # [019] se preparó un intent de pago (aún no ejecutado)
+    "pago_realizado",  # [019] se ejecutó el pago tras la autorización step-up aprobada
+    "pago_rechazado",  # [019] la autorización del pago fue rechazada en el authorization server
+    "pago_expirado",  # [019] la autorización/intent expiró antes de aprobarse
+    "datos_invalidos",  # [019] datos del pago inválidos (importe/moneda/beneficiario), sin tocar el core
 ]
 
 
@@ -60,7 +65,7 @@ class RegistroAuditoria:
         None  # [004] YYYY-MM del periodo consultado; None en 001/003 y cuando no aplica
     )
     referencia: str | None = (
-        None  # [013] folio del reclamo creado (identificador de negocio, NO PII); None si no aplica
+        None  # [013] folio del reclamo/pago (identificador de negocio, NO PII); None si no aplica
     )
     capacidad: str | None = (
         None  # [018] scope/capacidad del intento (p. ej. "cuentas:leer"); NO PII. None si no aplica

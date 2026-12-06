@@ -39,6 +39,25 @@ class CoreCuentasClient(Protocol):
         numero: str | None = None,
     ) -> list[MovimientoCuenta]: ...
 
+    def pagar(
+        self,
+        *,
+        jwt_usuario: str,
+        token_transaccion: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+        clave_idempotencia: str,
+    ) -> str:
+        """[019] Ejecuta un pago ya AUTORIZADO (token de transacción del step-up) y devuelve el folio.
+
+        `clave_idempotencia` (derivada del `payment_id`) garantiza que un reintento con la misma clave
+        NO produzca un segundo cargo: devuelve el mismo folio (INV-MP4).
+        """
+        ...
+
 
 class CoreCuentasHttp:
     """Implementación real: llama al core por red privada con el JWT del usuario."""
@@ -93,6 +112,43 @@ class CoreCuentasHttp:
             raise CoreNoDisponible(str(exc)) from exc
         return [MovimientoCuenta.model_validate(m) for m in datos]
 
+    def pagar(
+        self,
+        *,
+        jwt_usuario: str,
+        token_transaccion: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+        clave_idempotencia: str,
+    ) -> str:
+        # [019] El token de transacción (step-up aprobado) autoriza la ejecución; viaja en Authorization.
+        # La clave de idempotencia evita doble cargo ante reintentos (la honra el core).
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/cuentas/pagos",
+                headers={
+                    "Authorization": f"Bearer {jwt_usuario}",
+                    "X-Transaction-Token": token_transaccion,
+                    "Idempotency-Key": clave_idempotencia,
+                },
+                json={
+                    "origen": origen,
+                    "beneficiario": beneficiario,
+                    "importe": str(importe),
+                    "moneda": moneda,
+                    "concepto": concepto,
+                },
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+            datos = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise CoreNoDisponible(str(exc)) from exc
+        return str(datos["folio"])
+
 
 class CoreCuentasFake:
     """Core en memoria para pruebas/demo. Particiona por `sub` del JWT (sin verificar firma)."""
@@ -106,6 +162,11 @@ class CoreCuentasFake:
         self._movimientos = (
             movimientos_por_sub if movimientos_por_sub is not None else _movimientos_demo()
         )
+        # [019] Idempotencia de pagos: clave_idempotencia → folio. Permite afirmar en pruebas que un
+        # reintento NO ejecuta un segundo cargo (INV-MP4). `_pagos_ejecutados` cuenta ejecuciones reales.
+        self._pagos: dict[str, str] = {}
+        self._pagos_ejecutados = 0
+        self._folio_seq = 0
 
     def cuentas_del_usuario(
         self, *, jwt_usuario: str, tipo: TipoCuenta | None = None
@@ -142,6 +203,30 @@ class CoreCuentasFake:
             objetivo = normalizar_numero(numero)
             movs = [m for m in movs if normalizar_numero(m.numero_cuenta) == objetivo]
         return movs
+
+    def pagar(
+        self,
+        *,
+        jwt_usuario: str,
+        token_transaccion: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+        clave_idempotencia: str,
+    ) -> str:
+        # [019] Idempotente por `clave_idempotencia`: si ya se ejecutó, devuelve el mismo folio sin
+        # contar una segunda ejecución (INV-MP4). Requiere un token de transacción no vacío (step-up).
+        if not token_transaccion:
+            raise CoreNoDisponible("pago sin token de transacción")
+        if clave_idempotencia in self._pagos:
+            return self._pagos[clave_idempotencia]
+        self._folio_seq += 1
+        folio = f"PAY-{self._folio_seq:04d}"
+        self._pagos[clave_idempotencia] = folio
+        self._pagos_ejecutados += 1
+        return folio
 
     @staticmethod
     def _claims(jwt_usuario: str) -> dict:

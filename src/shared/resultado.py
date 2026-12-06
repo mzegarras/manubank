@@ -66,6 +66,24 @@ MENSAJES: dict[str, dict[str, str]] = {
         "no_autenticado": _GENERICO_NO_AUTENTICADO,
         "error_origen": _GENERICO_ERROR,
     },
+    # [019] Capacidad de pagos (preparar/confirmar). La URL de `requiere_autorizacion` la consume el
+    # cliente, no el LLM. `no_pertenece` es indistinguible (origen/`payment_id` ajeno o inexistente).
+    "pagos": {
+        "pago_preparado": "Se preparó el pago; falta la confirmación del cliente.",
+        "requiere_autorizacion": (
+            "El pago requiere autorización del cliente en el navegador antes de ejecutarse."
+        ),
+        "pago_pendiente": "El pago está a la espera de la autorización del cliente.",
+        "pago_realizado": "Se ejecutó el pago.",
+        "pago_rechazado": "El cliente no autorizó el pago.",
+        "pago_expirado": "La autorización del pago expiró; vuelve a prepararlo.",
+        "datos_invalidos": "Los datos del pago no son válidos; revísalos y vuelve a intentarlo.",
+        "no_pertenece": (
+            "No se encontró ese producto o pago asociado al cliente; vuelve a consultar y reinténtalo."
+        ),
+        "no_autenticado": _GENERICO_NO_AUTENTICADO,
+        "error_origen": _GENERICO_ERROR,
+    },
 }
 
 # Etiquetas de los flags de tarjeta (Principio VII). None = no informado por el origen.
