@@ -70,6 +70,16 @@ class Config:
     # peticiones y a través de reconexiones): límites del pool a nivel de proceso.
     mcp_max_connections: int
     mcp_max_keepalive: int
+    # [019] Pago/transferencia con autorización step-up por URL. `pago_dominios_permitidos`:
+    # allowlist de hosts de la URL de autorización (anti open-redirect/phishing; vacía ⇒ fail-closed).
+    # `pago_poll_seg`/`pago_poll_max_seg`: cadencia y tope de espera del *polling* del cliente.
+    # `pago_intent_ttl_segundos`: vida del intent de pago (gate/idempotencia, Principio VIII).
+    # `pago_as_url`: base del authorization server (Keycloak) para el Device Authorization Grant.
+    pago_dominios_permitidos: tuple[str, ...]
+    pago_poll_seg: float
+    pago_poll_max_seg: float
+    pago_intent_ttl_segundos: int
+    pago_as_url: str | None
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -152,4 +162,15 @@ def cargar_config() -> Config:
         # [014] Pool HTTP a nivel de proceso (sockets calientes para miles de usuarios).
         mcp_max_connections=int(os.getenv("MANUBANK_MCP_MAX_CONNECTIONS", "200")),
         mcp_max_keepalive=int(os.getenv("MANUBANK_MCP_MAX_KEEPALIVE", "50")),
+        # [019] Pago/transferencia con autorización step-up por URL. Allowlist separada por comas
+        # (vacía ⇒ fail-closed, ninguna URL se considera permitida).
+        pago_dominios_permitidos=tuple(
+            d.strip()
+            for d in os.getenv("MANUBANK_PAGO_DOMINIOS_PERMITIDOS", "").split(",")
+            if d.strip()
+        ),
+        pago_poll_seg=float(os.getenv("MANUBANK_PAGO_POLL_SEG", "3")),
+        pago_poll_max_seg=float(os.getenv("MANUBANK_PAGO_POLL_MAX_SEG", "300")),
+        pago_intent_ttl_segundos=int(os.getenv("MANUBANK_PAGO_INTENT_TTL_SEGUNDOS", "600")),
+        pago_as_url=(os.getenv("MANUBANK_PAGO_AS_URL") or None),
     )

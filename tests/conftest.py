@@ -8,11 +8,15 @@ from decimal import Decimal
 import jwt
 import pytest
 
+from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria
+from src.mcp_cuentas.clients.autorizacion_stepup import AutorizacionStepUpFake
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake
+from src.mcp_cuentas.handlers.confirmar_pago import confirmar_pago
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
 from src.mcp_cuentas.handlers.consultar_movimientos import (
     consultar_movimientos_cuenta,
 )
+from src.mcp_cuentas.handlers.preparar_pago import preparar_pago
 from src.mcp_cuentas.models import Cuenta, EstadoCuenta, MovimientoCuenta, TipoCuenta
 from src.mcp_reclamos.almacen_tokens import AlmacenTokensEnMemoria
 from src.mcp_reclamos.clients.core_reclamos import CoreReclamosFake
@@ -200,6 +204,10 @@ class McpClientFake:
     def __init__(self, core: CoreCuentasFake | None = None) -> None:
         self._core = core if core is not None else CoreCuentasFake({})
         self._tokenizador = TokenizacionFake(ahora=AHORA)
+        # [019] Estado de pagos compartido entre preparar/confirmar (como el almacén interno del MCP).
+        self._almacen_pagos = AlmacenIntentsEnMemoria()
+        self.autorizacion_pagos = AutorizacionStepUpFake()
+        self.dominios_pago = ("manubank.test",)
 
     def listar_tools(self) -> list:
         return definiciones_cuentas()
@@ -209,7 +217,66 @@ class McpClientFake:
             return self._consultar_cuentas(**argumentos)
         if nombre_base == "consultar_movimientos_cuenta_tool":
             return self._consultar_movimientos_cuenta(**argumentos)
+        if nombre_base == "preparar_pago_tool":
+            return self._preparar_pago(**argumentos)
+        if nombre_base == "confirmar_pago_tool":
+            return self._confirmar_pago(**argumentos)
         raise KeyError(nombre_base)
+
+    def _preparar_pago(
+        self,
+        *,
+        jwt_usuario: str | None = None,
+        id_ref: str = "",
+        beneficiario: str = "",
+        importe: str = "0",
+        moneda: str = "",
+        concepto: str | None = None,
+    ) -> dict:
+        respuesta = preparar_pago(
+            jwt_usuario=jwt_usuario,
+            id_ref=id_ref,
+            beneficiario=beneficiario,
+            importe=importe,
+            moneda=moneda,
+            concepto=concepto,
+            core=self._core,
+            tokenizador=self._tokenizador,
+            almacen=self._almacen_pagos,
+            jwt_secret=None,
+            jwt_algoritmo="HS256",
+            ahora=AHORA,
+        )
+        salida: dict = {"resultado": respuesta.resultado}
+        if respuesta.payment_id:
+            salida["payment_id"] = respuesta.payment_id
+        if respuesta.detalle is not None:
+            salida["resumen"] = respuesta.detalle.model_dump(mode="json")
+        return salida
+
+    def _confirmar_pago(self, *, jwt_usuario: str | None = None, payment_id: str = "") -> dict:
+        respuesta = confirmar_pago(
+            jwt_usuario=jwt_usuario,
+            payment_id=payment_id,
+            core=self._core,
+            autorizacion=self.autorizacion_pagos,
+            almacen=self._almacen_pagos,
+            dominios_permitidos=self.dominios_pago,
+            jwt_secret=None,
+            jwt_algoritmo="HS256",
+            ahora=AHORA,
+        )
+        salida: dict = {"resultado": respuesta.resultado}
+        if respuesta.payment_id:
+            salida["payment_id"] = respuesta.payment_id
+        if respuesta.url:
+            salida["url"] = respuesta.url
+            salida["dominio"] = respuesta.dominio
+            salida["mensaje_autorizacion"] = respuesta.mensaje
+        if respuesta.comprobante is not None:
+            salida["folio"] = respuesta.comprobante.folio
+            salida["estado_pago"] = respuesta.comprobante.estado_pago
+        return salida
 
     def _consultar_cuentas(
         self, *, jwt_usuario: str | None = None, tipo: str | None = None

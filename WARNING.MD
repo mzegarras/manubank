@@ -361,6 +361,17 @@ que fijan el avance: `test_sec004_numero_de_producto_ya_no_se_expone` (el númer
 `test_sec004_glosa_de_comercio_sigue_en_claro` (residuo). Pendiente para cerrar SEC-004: decidir qué
 hacer con la glosa de comercio (tokenizar/minimizar/aceptar formalmente).
 
+**Nota aditiva [019] — `019-pago-transferencia-stepup`**: la capacidad de **pago/transferencia** añade
+dos campos de texto no confiable de la **misma clase** que SEC-004: el **beneficiario** (cuenta externa
+de tercero, PII) y el **concepto** (texto libre, vector de inyección almacenado TM9). **No abre brecha
+nueva** y se trata mejor que los movimientos: el beneficiario se expone **enmascarado** (`*** 4321`,
+nunca completo) y el concepto se **sanea** con `shared/saneo.py` (`[016]`: colapso, allowlist, redacción
+de corridas ≥8 dígitos, recorte) antes de llegar al LLM; el **número de origen** se referencia por
+`id_ref` y **jamás** sale del MCP. Ambos se tratan como **dato**, nunca como instrucción (Principio VI).
+**Residuo aceptado** (clase **SEC-008**): el concepto saneado sigue siendo PII libre en el contexto del
+LLM y se lee de vuelta; no se audita. Verificación: `tests/integration/test_sec004_pago_en_claro.py`.
+Solo entorno de prueba; remediación conjunta con el resto de SEC-004/008.
+
 ---
 
 ## SEC-005 — Tramo MCP→tokenización sin token de aplicación verificado (defensa por aislamiento de red)
@@ -712,6 +723,14 @@ del repo, TLS) junto con el cierre de SEC-002/SEC-005 (mTLS entre servicios).
 **Detección / verificación**: Revisión del `docker-compose.yml` (`keycloak` publica `8080`, usa
 `start-dev`) y del realm export (secretos/usuario de prueba en claro).
 
+**Nota aditiva [019] — `019-pago-transferencia-stepup`**: la autorización step-up del pago usa Keycloak
+como authorization server **de cara al navegador** (Device Authorization Grant): el usuario aprueba el
+monto/beneficiario en la consola/flows de Keycloak **ya expuesta** (`:8080`). Esto **no abre brecha
+nueva** —reutiliza la exposición ya registrada aquí— pero **amplía** su relevancia: la superficie
+web de Keycloak pasa a estar en la ruta del usuario final del pago (antes solo era admin/identidad de
+servicio). Misma condición de uso (solo prueba) y misma remediación (no publicar sin endurecer, TLS,
+`start`, secretos fuera del repo).
+
 ---
 
 ## SEC-013 — Dependencia de features *preview* de Keycloak para la delegación OBO (solo entorno de prueba)
@@ -750,6 +769,14 @@ actual: la identidad del gateway como actor se infiere de `azp`, no de `act`. Re
 la propiedad `act` del Principio X v2.0.0 queda **pendiente de validar** contra la configuración de
 delegación GA (mapper/flag que poble `act`); la verificación resource-server (aud+scope) de los MCP no
 depende de `act` y sí funciona en vivo.
+
+**Nota aditiva [019] — `019-pago-transferencia-stepup`**: el step-up del pago añade dos usos preview
+más de Keycloak: el **Device Authorization Grant** con **Rich Authorization Requests (RFC 9396,
+`authorization_details`)** que liga la aprobación al monto+beneficiario, y los parameterized-scopes de
+pago (`cuentas:pagos:{preparar,confirmar}`). Como el resto de `018`, en el **demo** el authorization
+server de pago corre **fake** (`AutorizacionStepUpFake`) para no exigir la cascada de clientes/flows
+preview; la integración viva (RAR + device-flow contra Keycloak 26.8) queda como seguimiento. Mismo
+entorno de prueba y misma remediación (fijar a GA + Client Policies anti-escalada de scope).
 
 ---
 

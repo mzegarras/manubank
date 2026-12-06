@@ -46,6 +46,20 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   usuario **offline** contra el JWKS del realm (firma + `exp`/`iss`/`aud`). El JWT se entrega al agente
   **fuera de banda** y nunca pasa por el modelo (Principio IV). Cierra **SEC-011** (identidad
   autoafirmada). Ver [`specs/017-keycloak-identidades`](specs/017-keycloak-identidades/spec.md).
+- **Gestión de reclamos** (`preparar_reclamo` / `presentar_reclamo` / `consultar_reclamos` → MCP de
+  Reclamos): primera **operación con efecto** (Principio VIII), en **dos pasos** con un token de
+  confirmación de un solo uso que es, a la vez, el gate verificable en código y la clave de
+  idempotencia. Ver [`specs/013-gestion-reclamos`](specs/013-gestion-reclamos/spec.md).
+- **Pago/transferencia con autorización step-up** (`preparar_pago` / `confirmar_pago` → MCP de
+  Cuentas, `[019]`): segunda **operación con efecto**. `preparar_pago` valida la cuenta **origen por
+  `id_ref`**, enmascara origen y beneficiario, sanea el concepto y devuelve un `payment_id`;
+  `confirmar_pago` exige **autorización fuerte fuera de banda**: devuelve una **URL** que el cliente
+  (no el LLM) valida (HTTPS + allowlist), abre en el navegador y **sondea** hasta que el usuario aprueba
+  en **Keycloak** (Device Authorization Grant, RFC 8628). El pago **solo** se ejecuta tras la aprobación
+  (gate del Principio VIII); `payment_id→folio` es la clave de idempotencia (no duplica). **Sin callback
+  entrante**: el MCP se entera por *polling saliente*, así que sigue sin puerto de host (Principio X). En
+  el demo el authorization server de pago corre **fake** (igual que el canje MCP→vault de `[018]`). Ver
+  [`specs/019-pago-transferencia-stepup`](specs/019-pago-transferencia-stepup/spec.md).
 
 El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
 (frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
@@ -205,6 +219,11 @@ export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-
 #    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
+#    [019] Pago/transferencia (operación con efecto + autorización step-up por URL). El agente prepara
+#    el pago, pide confirmación y, al confirmar, el CLIENTE abre una URL de autorización (en el demo, el
+#    authorization server de pago es FAKE; MANUBANK_PAGO_AS_URL vacío) y sondea hasta aprobar. La URL se
+#    valida contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS (demo: manubank.test). Requiere TTY (-it) para el [s/N]:
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 200 soles de mi cuenta de ahorros a la cuenta de Juan"
 
 # 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
 #    Necesita -it (TTY) y que `agent` reciba el flag -i como comando:
@@ -314,6 +333,11 @@ almacén en memoria y reloj inyectado):
   tests/contract/test_mcp_resource_server.py tests/contract/test_gateway_config_obo.py \
   tests/contract/test_realm_obo.py tests/evals/estructurales/test_obo_rechazos.py \
   tests/integration/test_sec002_datos_en_claro.py tests/integration/test_sec005_scope_vault.py
+# [019] pago/transferencia con autorización step-up: núcleo MCP, interacción de cliente, gate VIII y SEC-004
+.venv/bin/python -m pytest tests/unit/test_almacen_intents.py tests/unit/test_url_allowlist.py \
+  tests/contract/test_mcp_pagos.py tests/contract/test_agent_tool_pagos.py \
+  tests/contract/test_cliente_autorizacion.py tests/integration/test_pago_stepup.py \
+  tests/integration/test_sec004_pago_en_claro.py tests/evals/estructurales/test_principio_viii_pago.py
 ```
 
 **[018] Delegación OBO / token-exchange (Principio X v2.0.0).** La auth entre componentes usa un

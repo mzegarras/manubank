@@ -333,6 +333,31 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   (= `manubank-mcp-{cuentas|tarjetas|reclamos}`, ya no la compartida `manubank-mcp`). Demo verificado
   end-to-end (cuentas/tarjetas devuelven datos). `[018]`
 
+- **`src/mcp_cuentas/` pago/transferencia (segunda operación de escritura)** `[019]`: capacidad de
+  **efecto** como **operación nueva en un MCP ya publicado** (caso (b)) → dos tools (`preparar_pago` +
+  `confirmar_pago`) y **NO** cambia `gateway/agentgateway/config.yaml`. Principio VIII en código, patrón
+  de `013` elevado: `preparar_pago` valida pertenencia del **origen por `id_ref`** (vault `[009]`), crea
+  un **`IntentPago`** (ligado a la terna, TTL; `almacen_intents.py`, estado interno del MCP, reloj/
+  fábrica inyectables) y devuelve `payment_id` + resumen **enmascarado**; el `payment_id` es el **gate**
+  (sin autorización aprobada el core no se toca) y la **clave de idempotencia** (`payment_id→folio`,
+  replay ⇒ mismo folio). La **autorización fuerte** es un **Device Authorization Grant (RFC 8628)** con
+  binding monto+beneficiario por **RAR (RFC 9396)** contra **Keycloak expuesto**; el MCP se entera por
+  **polling saliente** (`clients/autorizacion_stepup.py`: Protocol + Http + Fake) → **sin callback
+  entrante**, `mcp_cuentas` sigue **sin puerto de host** (Principio X intacto). Estados aditivos
+  (`pago_preparado|requiere_autorizacion|pago_pendiente|pago_realizado|pago_rechazado|pago_expirado|
+  datos_invalidos`); `auditoria.Resultado` y `resultado.MENSAJES["pagos"]` se amplían de forma aditiva
+  (`referencia`=folio, `capacidad`=scope; nunca URL/importe/beneficiario). Scopes OBO `[018]`
+  `cuentas:pagos:{preparar,confirmar}`. **SEC-004 [019]**: beneficiario **enmascarado** (`models_pago.py`)
+  + concepto **saneado** (`[016]`); el número de origen nunca sale. `[019]`
+- **La "carga de URL" NO usa elicitation MCP** `[019]`: agentgateway v1.7.0 no soporta/gobierna
+  peticiones servidor→cliente y corre `stateless` → la URL viaja como **resultado de tool**
+  (`requiere_autorizacion`, datos `{url,dominio,mensaje,payment_id}`) por el canal cliente→servidor. La
+  intercepta el **cliente** (`src/agent/autorizacion/interaccion_stepup.py`: valida HTTPS+allowlist
+  `shared/seguridad/url_allowlist.py`, pide `[s/N]`, abre navegador +QR remoto con `qrcode` **opcional**
+  degradable, hace *polling* de `confirmar_pago` hasta terminal), **nunca el LLM** (la URL no entra al
+  contexto del modelo). Único wrapper del agente que **no es routing puro** (`tools/confirmar_pago.py`
+  compone `construir_tool_mcp` con la interacción); el resto sigue siendo routing. `[019]`
+
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
 

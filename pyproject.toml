@@ -30,6 +30,11 @@ dev = [
     "ruff>=0.6",
     "black>=24",
 ]
+# [019] QR ASCII del enlace de autorización step-up en sesión remota. OPCIONAL y degradable: si no
+# está instalada, el cliente solo imprime la URL (no rompe la suite offline). Ver research.md D7.
+qr = [
+    "qrcode>=7",
+]
 
 [tool.ruff]
 line-length = 100

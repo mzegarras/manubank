@@ -13,6 +13,7 @@ from langchain_anthropic import ChatAnthropic
 
 from src.agent.clients.definicion import ClienteMcp
 from src.agent.prompts.system_prompt import SYSTEM_PROMPT
+from src.agent.tools.confirmar_pago import construir_tool as construir_tool_confirmar_pago
 from src.agent.tools.consultar_cuentas import construir_tool as construir_tool_cuentas
 from src.agent.tools.consultar_movimientos_cuenta import (
     construir_tool as construir_tool_movimientos_cuenta,
@@ -22,6 +23,7 @@ from src.agent.tools.consultar_movimientos_tarjeta import (
 )
 from src.agent.tools.consultar_reclamos import construir_tool as construir_tool_consultar_reclamos
 from src.agent.tools.consultar_tarjetas import construir_tool as construir_tool_tarjetas
+from src.agent.tools.preparar_pago import construir_tool as construir_tool_preparar_pago
 from src.agent.tools.preparar_reclamo import construir_tool as construir_tool_preparar_reclamo
 from src.agent.tools.presentar_reclamo import construir_tool as construir_tool_presentar_reclamo
 from src.shared.config import Config, cargar_config
@@ -95,6 +97,10 @@ def construir_agente(
         # [004] Las tools de movimientos reutilizan el cliente de su MCP respectivo (D2).
         construir_tool_movimientos_cuenta(cliente_cuentas, jwt_usuario=jwt_usuario),
         construir_tool_movimientos_tarjeta(cliente_tarjetas, jwt_usuario=jwt_usuario),
+        # [019] Pago/transferencia (operación con efecto): preparar + confirmar, servidas por el MCP de
+        # cuentas. `confirmar_pago` conduce la autorización step-up en el cliente (URL fuera del LLM).
+        construir_tool_preparar_pago(cliente_cuentas, jwt_usuario=jwt_usuario),
+        construir_tool_confirmar_pago(cliente_cuentas, jwt_usuario=jwt_usuario, config=config),
     ]
 
     # [013] Reclamos: tres tools (preparar/presentar/consultar) servidas por el MCP de reclamos. Con

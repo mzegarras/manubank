@@ -58,6 +58,12 @@ services:
       MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
       # [018] Audiencia resource-server de ESTE MCP: el token delegado (canje OBO) debe traerla.
       MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-cuentas
+      # [019] Pago/transferencia con autorización step-up. Allowlist de la URL de autorización
+      # (anti open-redirect; el AS fake del demo usa 'manubank.test'). MANUBANK_PAGO_AS_URL vacío ⇒
+      # authorization server FAKE (demo), coherente con el canje MCP→vault fake de [018]; fijarla a la
+      # URL del realm de Keycloak habilita el Device Authorization Grant real (seguimiento, SEC-013).
+      MANUBANK_PAGO_DOMINIOS_PERMITIDOS: ${MANUBANK_PAGO_DOMINIOS_PERMITIDOS:-manubank.test}
+      MANUBANK_PAGO_AS_URL: ${MANUBANK_PAGO_AS_URL:-}
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna) y el vault (vault).
     depends_on:
