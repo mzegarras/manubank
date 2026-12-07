@@ -60,6 +60,15 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   entrante**: el MCP se entera por *polling saliente*, así que sigue sin puerto de host (Principio X). En
   el demo el authorization server de pago corre **fake** (igual que el canje MCP→vault de `[018]`). Ver
   [`specs/019-pago-transferencia-stepup`](specs/019-pago-transferencia-stepup/spec.md).
+- **Autorización vinculada a la instancia + reserva/captura en el core** (`[020]`): endurece `019` para
+  que el **banco sea la fuente de verdad** del pago. El step-up ahora liga la aprobación al **pago
+  exacto** (`paymentId` + importe + **hash del beneficiario**) y el MCP **verifica ese binding offline**
+  antes de ejecutar (fail-closed) — el token del AS es verificación, **nunca** instrucción (cierra
+  **SEC-015**). Además `preparar_pago` **registra** el pago en el core (valida fondos, sin retener) y
+  `confirmar_pago` **captura** por `payment_id` ejecutando con la instrucción guardada (patrón
+  authorize/capture; cierra **SEC-016**); las reservas no capturadas se cierran. Estados nuevos:
+  `fondos_insuficientes`, `pago_no_autorizado`. Ver
+  [`specs/020-pago-reserva-y-vinculo`](specs/020-pago-reserva-y-vinculo/spec.md).
 
 El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
 (frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
@@ -338,6 +347,9 @@ almacén en memoria y reloj inyectado):
   tests/contract/test_mcp_pagos.py tests/contract/test_agent_tool_pagos.py \
   tests/contract/test_cliente_autorizacion.py tests/integration/test_pago_stepup.py \
   tests/integration/test_sec004_pago_en_claro.py tests/evals/estructurales/test_principio_viii_pago.py
+# [020] binding verificado (SEC-015) + reserva/captura en el core (SEC-016)
+.venv/bin/python -m pytest tests/unit/test_binding_pago.py tests/unit/test_core_reservas.py \
+  tests/integration/test_sec015_binding.py tests/integration/test_sec016_reserva.py
 ```
 
 **[018] Delegación OBO / token-exchange (Principio X v2.0.0).** La auth entre componentes usa un

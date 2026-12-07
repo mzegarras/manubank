@@ -1,0 +1,564 @@
+<title>Modelo de pago · ManuBank</title>
+<style>
+  :root {
+    --ink: #15202b;
+    --paper: #f4f6f8;
+    --panel: #ffffff;
+    --slate: #5a6b7b;
+    --faint: #8496a6;
+    --line: #dbe3ea;
+    --line-strong: #c3cfd9;
+    --accent: #0b6e7a;           /* teal — frontera / routing */
+    --money: #1f7a44;            /* verde — el dinero se mueve */
+    --money-bg: #e8f5ec;
+    --ok: #1f7a44;
+    --warn: #b7791f;
+    --bad: #c0392f;
+    --expired: #7a8694;
+    --sens: #8b5cf6;             /* púrpura — dato sensible / vault */
+    --as: #c2591a;               /* naranja — authorization server */
+    --llm: #6d5bbd;              /* violeta — el LLM */
+
+    --mono: ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background:
+      radial-gradient(120% 80% at 50% -10%, #ffffff 0%, var(--paper) 55%) fixed;
+    color: var(--ink);
+    font-family: var(--sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 940px;
+    margin: 0 auto;
+    padding: 56px 24px 96px;
+  }
+
+  /* ---------- header ---------- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 14px;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 46px);
+    line-height: 1.04;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 14px;
+    font-weight: 680;
+  }
+  .lede {
+    font-size: 18px;
+    color: var(--slate);
+    max-width: 62ch;
+    margin: 0;
+  }
+  .lede b { color: var(--ink); font-weight: 650; }
+
+  /* ---------- section heads ---------- */
+  .sec-head {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin: 56px 0 20px;
+  }
+  .sec-head h2 {
+    font-size: 13px;
+    font-family: var(--mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin: 0;
+    white-space: nowrap;
+  }
+  .sec-head .rule { height: 1px; background: var(--line); flex: 1; }
+
+  /* ---------- actors legend ---------- */
+  .legend {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 10px;
+  }
+  .actor {
+    display: flex;
+    gap: 11px;
+    align-items: flex-start;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .dot {
+    width: 11px; height: 11px; border-radius: 50%;
+    margin-top: 5px; flex: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--d) 18%, transparent);
+    background: var(--d);
+  }
+  .actor .name { font-weight: 640; font-size: 14.5px; }
+  .actor .role { font-size: 12.5px; color: var(--slate); margin-top: 1px; }
+
+  .boundary-note {
+    margin-top: 14px;
+    display: flex; align-items: center; gap: 12px;
+    font-size: 13px; color: var(--slate);
+  }
+  .boundary-note .dash {
+    flex: 1; height: 0;
+    border-top: 2px dashed var(--accent);
+    opacity: 0.6;
+  }
+  .boundary-note span {
+    font-family: var(--mono); font-size: 11.5px;
+    letter-spacing: 0.08em; text-transform: uppercase;
+    color: var(--accent); white-space: nowrap;
+  }
+
+  /* ---------- phase block ---------- */
+  .phase {
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--panel);
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(21,32,43,0.04), 0 12px 28px -20px rgba(21,32,43,0.25);
+  }
+  .phase + .phase { margin-top: 22px; }
+  .phase-bar {
+    display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  }
+  .phase-bar .tag {
+    font-family: var(--mono); font-size: 12px; font-weight: 600;
+    color: #fff; background: var(--accent);
+    padding: 3px 9px; border-radius: 6px; letter-spacing: 0.02em;
+  }
+  .phase-bar .tool { font-family: var(--mono); font-size: 14px; color: var(--ink); font-weight: 600; }
+  .phase-bar .hint { font-size: 13px; color: var(--slate); }
+  .phase-bar .hint.good { color: var(--money); font-weight: 600; }
+
+  .steps { padding: 8px 20px 20px; }
+
+  /* ---------- step ---------- */
+  .step {
+    display: grid;
+    grid-template-columns: 34px 1fr;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px dashed var(--line);
+  }
+  .step:last-child { border-bottom: none; }
+  .step .num {
+    font-family: var(--mono); font-size: 13px; font-weight: 600;
+    color: var(--faint);
+    border: 1px solid var(--line-strong); border-radius: 8px;
+    height: 30px; display: flex; align-items: center; justify-content: center;
+    margin-top: 1px;
+  }
+  .flow {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin-bottom: 7px;
+  }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 12.5px; font-weight: 600;
+    padding: 3px 9px 3px 7px; border-radius: 999px;
+    background: color-mix(in srgb, var(--d) 10%, var(--panel));
+    border: 1px solid color-mix(in srgb, var(--d) 28%, var(--line));
+    color: color-mix(in srgb, var(--d) 72%, var(--ink));
+    white-space: nowrap;
+  }
+  .chip::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--d); flex: none;
+  }
+  .arrow { color: var(--line-strong); font-size: 15px; }
+  .chip.internal { background: var(--paper); border-style: dashed; }
+
+  .step .title { font-size: 15px; font-weight: 600; margin: 0 0 3px; }
+  .step .detail { font-size: 14px; color: var(--slate); margin: 0; }
+  .step .detail code, .flow code {
+    font-family: var(--mono); font-size: 0.86em;
+    background: var(--paper); padding: 1px 5px; border-radius: 5px;
+    border: 1px solid var(--line); color: var(--ink);
+  }
+
+  .pill {
+    display: inline-block; font-size: 11px; font-family: var(--mono);
+    letter-spacing: 0.04em; text-transform: uppercase; font-weight: 600;
+    padding: 2px 8px; border-radius: 5px; margin-left: 2px;
+    vertical-align: middle;
+  }
+  .pill.c1 { background: #fff2d6; color: var(--warn); border: 1px solid #f0dca8; }
+  .pill.c2 { background: #efe8ff; color: var(--llm); border: 1px solid #ddd0f7; }
+
+  /* ---------- client interception callout ---------- */
+  .callout {
+    margin: 4px 0 4px;
+    border: 1.5px solid color-mix(in srgb, var(--llm) 35%, var(--line));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--llm) 5%, var(--panel));
+    padding: 15px 18px;
+  }
+  .callout h4 {
+    margin: 0 0 4px; font-size: 13px; font-family: var(--mono);
+    letter-spacing: 0.04em; color: var(--llm); font-weight: 650;
+  }
+  .callout p.sub { margin: 0 0 10px; font-size: 13px; color: var(--slate); }
+  .callout ul { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+  .callout li { font-size: 13.5px; color: var(--ink); }
+  .callout li code { font-family: var(--mono); font-size: 0.88em; color: var(--slate); }
+
+  /* ---------- money band ---------- */
+  .money-band {
+    display: grid; grid-template-columns: 34px 1fr; gap: 16px;
+    padding: 16px 0 6px;
+  }
+  .money-inner {
+    border: 1.5px solid color-mix(in srgb, var(--money) 40%, var(--line));
+    background: var(--money-bg);
+    border-radius: 12px; padding: 14px 18px;
+  }
+  .money-inner .lbl {
+    font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase; color: var(--money);
+    display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+  }
+  .money-inner .lbl::before {
+    content: ""; width: 9px; height: 9px; border-radius: 2px;
+    background: var(--money);
+  }
+  .money-inner .title { font-weight: 650; font-size: 15px; margin: 0 0 3px; }
+  .money-inner .detail { font-size: 14px; color: #3d5a47; margin: 0; }
+  .money-inner code {
+    font-family: var(--mono); font-size: 0.86em;
+    background: #fff; padding: 1px 5px; border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--money) 25%, var(--line)); color: var(--money);
+  }
+
+  /* ---------- sondear branches ---------- */
+  .branches { display: grid; gap: 8px; margin-top: 10px; }
+  .branch {
+    display: flex; gap: 12px; align-items: baseline;
+    padding: 9px 13px; border-radius: 9px;
+    background: var(--paper); border-left: 3px solid var(--b);
+  }
+  .branch .state {
+    font-family: var(--mono); font-size: 12.5px; font-weight: 700;
+    color: var(--b); min-width: 118px;
+  }
+  .branch .what { font-size: 13.5px; color: var(--slate); }
+  .branch .what code { font-family: var(--mono); font-size: 0.9em; color: var(--ink); }
+
+  /* ---------- state machine strip ---------- */
+  .fsm {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 20px;
+  }
+  .node {
+    font-family: var(--mono); font-size: 13px; font-weight: 600;
+    padding: 7px 13px; border-radius: 8px;
+    border: 1px solid var(--line-strong); background: var(--paper);
+    white-space: nowrap;
+  }
+  .node.start { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); color: var(--accent); }
+  .node.exec  { border-color: color-mix(in srgb, var(--money) 45%, var(--line)); color: var(--money); background: var(--money-bg); }
+  .node.term  { color: var(--slate); }
+  .seq-arrow { color: var(--line-strong); font-family: var(--mono); font-size: 16px; }
+  .fsm .branchcol { display: grid; gap: 7px; }
+
+  /* ---------- key ideas ---------- */
+  .ideas {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
+    gap: 14px;
+  }
+  .idea {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 18px 18px 17px;
+    border-top: 3px solid var(--k, var(--accent));
+  }
+  .idea .n {
+    font-family: var(--mono); font-size: 12px; color: var(--faint); font-weight: 600;
+  }
+  .idea h3 { font-size: 15.5px; margin: 6px 0 6px; line-height: 1.25; font-weight: 650; text-wrap: balance; }
+  .idea p { margin: 0; font-size: 13.5px; color: var(--slate); }
+  .idea p code {
+    font-family: var(--mono); font-size: 0.88em; color: var(--ink);
+    background: var(--paper); padding: 1px 4px; border-radius: 4px; border: 1px solid var(--line);
+  }
+
+  footer {
+    margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-size: 12.5px; color: var(--faint); font-family: var(--mono);
+    letter-spacing: 0.02em;
+  }
+
+  @media (max-width: 560px) {
+    .step, .money-band { grid-template-columns: 26px 1fr; gap: 11px; }
+    .fsm { flex-direction: column; align-items: stretch; }
+    .seq-arrow { transform: rotate(90deg); align-self: center; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header>
+    <p class="eyebrow">ManuBank · Feature 019</p>
+    <h1>El modelo de pago, de principio a fin</h1>
+    <p class="lede">Una transferencia son <b>dos pasos</b> (<code>preparar</code> → <code>confirmar</code>) y <b>dos confirmaciones distintas</b>: una en el chat, otra fuera de banda. El dinero se mueve en <b>un solo punto</b>, y solo tras la aprobación fuerte.</p>
+  </header>
+
+  <!-- ACTORS -->
+  <div class="sec-head"><h2>Quién es quién</h2><div class="rule"></div></div>
+  <div class="legend">
+    <div class="actor"><span class="dot" style="--d:var(--slate)"></span><div><div class="name">Usuario</div><div class="role">El cliente del banco</div></div></div>
+    <div class="actor"><span class="dot" style="--d:var(--llm)"></span><div><div class="name">Agente (LLM)</div><div class="role">Decide qué tool llamar. Ciego a lo sensible</div></div></div>
+    <div class="actor"><span class="dot" style="--d:#2b6cb0"></span><div><div class="name">Cliente CLI</div><div class="role">Abre el navegador y hace polling</div></div></div>
+    <div class="actor"><span class="dot" style="--d:var(--accent)"></span><div><div class="name">Gateway</div><div class="role">Frontera de confianza · canje OBO</div></div></div>
+    <div class="actor"><span class="dot" style="--d:#0f766e"></span><div><div class="name">MCP Cuentas</div><div class="role">La lógica: preparar / confirmar</div></div></div>
+    <div class="actor"><span class="dot" style="--d:var(--sens)"></span><div><div class="name">Vault</div><div class="role">Traduce <code style="font-size:11px">id_ref</code> ↔ número real</div></div></div>
+    <div class="actor"><span class="dot" style="--d:var(--as)"></span><div><div class="name">Keycloak (AS)</div><div class="role">Aprueba el step-up (la página)</div></div></div>
+    <div class="actor"><span class="dot" style="--d:var(--money)"></span><div><div class="name">Core bancario · ms_cuentas</div><div class="role">Backend que mueve el dinero y da el folio · <b>no es el MCP</b></div></div></div>
+  </div>
+  <div class="boundary-note"><span>Fuera de confianza</span><div class="dash"></div><span>Frontera: el Gateway</span><div class="dash"></div><span>Red interna + vault</span></div>
+
+  <!-- PASO 1 -->
+  <div class="sec-head"><h2>Paso 1 — preparar</h2><div class="rule"></div></div>
+  <div class="phase">
+    <div class="phase-bar">
+      <span class="tag">PASO 1</span>
+      <span class="tool">preparar_pago()</span>
+      <span class="hint">Valida y deja listo el intento · <b>no mueve dinero</b></span>
+    </div>
+    <div class="steps">
+
+      <div class="step">
+        <div class="num">1</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:var(--slate)">Usuario</span><span class="arrow">→</span><span class="chip" style="--d:var(--llm)">Agente</span></div>
+          <p class="title">«Transfiere 100 PEN a la cuenta 0099-8877-6655-4321 de Juan»</p>
+          <p class="detail">El usuario pide la transferencia en lenguaje natural.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">2</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:var(--llm)">Agente</span><span class="arrow">→</span><span class="chip" style="--d:var(--accent)">Gateway</span></div>
+          <p class="title"><code>preparar_pago(id_ref_origen, beneficiario, importe, moneda, concepto)</code></p>
+          <p class="detail">El origen se elige por <code>id_ref</code> (referencia opaca), nunca por número. El <code>JWT</code> se inyecta fuera del LLM: no es un argumento que el modelo vea.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">3</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:var(--accent)">Gateway</span><span class="arrow">→</span><span class="chip" style="--d:#0f766e">MCP Cuentas</span></div>
+          <p class="title">Reenvío con canje OBO</p>
+          <p class="detail">El gateway canjea el token delegado del usuario, audience-bound al MCP y con scope mínimo <code>cuentas:pagos:preparar</code>.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">4</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP Cuentas</span><span class="arrow">→</span><span class="chip" style="--d:var(--sens)">Vault</span></div>
+          <p class="title">Resuelve el <code>id_ref</code> → número real del origen</p>
+          <p class="detail">Solo para uso interno del MCP. El número en claro nunca sale hacia el agente.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">5</div>
+        <div>
+          <div class="flow"><span class="chip internal" style="--d:#0f766e">MCP Cuentas · interno</span></div>
+          <p class="title">Valida pertenencia · valida datos · enmascara · crea el intento</p>
+          <p class="detail">Pertenencia (el número está entre las cuentas del <code>sub</code> → si no, <code>no_pertenece</code>), datos (<code>importe&gt;0</code>, moneda, beneficiario → si no, <code>datos_invalidos</code>), enmascara beneficiario y sanea concepto <span style="color:var(--sens);font-weight:600">(SEC-004)</span>, y crea el <code>IntentPago</code> → genera un <code>payment_id</code> opaco con TTL, ligado a la terna.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">6</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP Cuentas</span><span class="arrow">→</span><span class="chip" style="--d:var(--llm)">Agente</span></div>
+          <p class="title"><code>{ estado: pago_preparado, payment_id, resumen enmascarado }</code></p>
+          <p class="detail">Nada se ejecutó todavía. El <code>payment_id</code> es el candado para el paso 2.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">7</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:var(--llm)">Agente</span><span class="arrow">→</span><span class="chip" style="--d:var(--slate)">Usuario</span><span class="pill c1">Confirmación #1 · chat</span></div>
+          <p class="title">«Voy a transferir 100.00 PEN a la cuenta *** 4321. ¿Confirmas?»</p>
+          <p class="detail">Confirmación conversacional (Principio VIII, nivel 1).</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- PASO 2 -->
+  <div class="sec-head"><h2>Paso 2 — confirmar</h2><div class="rule"></div></div>
+  <div class="phase">
+    <div class="phase-bar">
+      <span class="tag">PASO 2</span>
+      <span class="tool">confirmar_pago()</span>
+      <span class="hint">Máquina de estados · se llama <b>varias veces</b></span>
+    </div>
+    <div class="steps">
+
+      <div class="step">
+        <div class="num">8</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:var(--slate)">Usuario</span><span class="arrow">→</span><span class="chip" style="--d:var(--llm)">Agente</span><span class="arrow">→</span><span class="chip" style="--d:#0f766e">MCP</span></div>
+          <p class="title">El usuario dice «sí» → <code>confirmar_pago(payment_id)</code></p>
+          <p class="detail">El MCP carga el <code>IntentPago</code>. Estado actual: <code>pendiente</code>.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">9</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP</span><span class="arrow">→</span><span class="chip" style="--d:var(--as)">Keycloak</span></div>
+          <p class="title"><code>iniciar()</code> — abre el Device Grant (RFC 8628)</p>
+          <p class="detail">La autorización queda <b>ligada al monto y al beneficiario</b> por RAR (RFC 9396): se aprueba <i>ese</i> pago exacto, no «pagos en general». El intento pasa a <code>autorizando</code>.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">10</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP</span><span class="arrow">→</span><span class="chip" style="--d:#2b6cb0">Cliente CLI</span></div>
+          <p class="title"><code>{ estado: requiere_autorizacion, url, dominio }</code></p>
+          <p class="detail">La URL viaja como resultado de tool. <b>El LLM nunca la ve</b>: la intercepta el cliente.</p>
+        </div>
+      </div>
+
+      <div class="money-band">
+        <div class="num" style="border:none"></div>
+        <div class="callout">
+          <h4>El cliente toma el control (fuera del LLM)</h4>
+          <p class="sub">La URL no entra al contexto del modelo. El cliente CLI la maneja:</p>
+          <ul>
+            <li>Valida <code>HTTPS</code> + allowlist de dominios (anti open-redirect)</li>
+            <li>Pide permiso al usuario: <code>[s/N]</code> <span class="pill c2">Confirmación #2 · fuera de banda</span></li>
+            <li>Abre el navegador en la URL (+ QR opcional, degradable)</li>
+            <li>El usuario <b>aprueba en Keycloak</b> — ve el monto y el beneficiario</li>
+            <li>Entra en bucle de <i>polling</i> ↺</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">11</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#2b6cb0">Cliente CLI</span><span class="arrow">→</span><span class="chip" style="--d:#0f766e">MCP</span><span style="font-family:var(--mono);font-size:12px;color:var(--faint)">en bucle ↺</span></div>
+          <p class="title"><code>confirmar_pago(payment_id)</code> — repetido cada pocos segundos</p>
+          <p class="detail">Estado del intento: <code>autorizando</code>. El MCP consulta al AS.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">12</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP</span><span class="arrow">→</span><span class="chip" style="--d:var(--as)">Keycloak</span></div>
+          <p class="title"><code>sondear()</code> — ¿ya aprobó? Cuatro desenlaces:</p>
+          <div class="branches">
+            <div class="branch" style="--b:var(--warn)"><span class="state">pendiente</span><span class="what">→ devuelve <code>pago_pendiente</code> · el cliente sigue sondeando ↺</span></div>
+            <div class="branch" style="--b:var(--bad)"><span class="state">rechazado</span><span class="what">→ <code>pago_rechazado</code> · terminal</span></div>
+            <div class="branch" style="--b:var(--expired)"><span class="state">expirado</span><span class="what">→ <code>pago_expirado</code> · terminal</span></div>
+            <div class="branch" style="--b:var(--money)"><span class="state">APROBADO</span><span class="what">→ Keycloak entrega un <code>token_transaccion</code> · continúa ↓</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="money-band">
+        <div class="num">13</div>
+        <div class="money-inner">
+          <div class="lbl">Aquí, y solo aquí, se mueve el dinero</div>
+          <p class="title"><code>core.pagar(token_transaccion, origen, beneficiario, importe, moneda, concepto, clave_idempotencia = payment_id)</code></p>
+          <p class="detail">El <b>Core bancario (ms_cuentas)</b> ejecuta la transferencia y devuelve un <b>folio</b>. El intento pasa a <code>ejecutado</code>. Sin <code>token_transaccion</code> aprobado, esta llamada nunca ocurre.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">14</div>
+        <div>
+          <div class="flow"><span class="chip" style="--d:#0f766e">MCP</span><span class="arrow">→</span><span class="chip" style="--d:var(--llm)">Agente</span><span class="arrow">→</span><span class="chip" style="--d:var(--slate)">Usuario</span></div>
+          <p class="title"><code>{ estado: pago_realizado, folio }</code></p>
+          <p class="detail">El LLM solo ve el resultado terminal, nunca la URL ni el token.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="num">15</div>
+        <div>
+          <div class="flow"><span class="chip internal" style="--d:#0f766e">MCP · reintento</span></div>
+          <p class="title">Replay con el intento ya <code>ejecutado</code> → devuelve el <b>mismo folio</b></p>
+          <p class="detail">Idempotencia por <code>payment_id → folio</code>: reintentar jamás produce un doble cargo.</p>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- STATE MACHINE -->
+  <div class="sec-head"><h2>El ciclo del IntentPago</h2><div class="rule"></div></div>
+  <div class="fsm">
+    <span class="node start">preparado</span>
+    <span class="seq-arrow">→</span>
+    <span class="node start">autorizando</span>
+    <span class="seq-arrow">→</span>
+    <div class="branchcol">
+      <span class="node" style="color:var(--warn)">pendiente ↺</span>
+      <span class="node exec">ejecutado</span>
+      <span class="node term">rechazado · expirado</span>
+    </div>
+  </div>
+
+  <!-- KEY IDEAS -->
+  <div class="sec-head"><h2>Las ideas que hacen clic</h2><div class="rule"></div></div>
+  <div class="ideas">
+    <div class="idea" style="--k:var(--accent)">
+      <span class="n">01</span>
+      <h3>Dos pasos ≠ dos confirmaciones</h3>
+      <p><code>preparar</code>/<code>confirmar</code> son dos tools; las confirmaciones son dos controles: la <b>#1</b> en el chat y la <b>#2</b> fuera de banda. El chat puede estar comprometido; la #2 no depende de él.</p>
+    </div>
+    <div class="idea" style="--k:var(--money)">
+      <span class="n">02</span>
+      <h3>El dinero se mueve en un solo punto</h3>
+      <p>Todo antes de <code>core.pagar()</code> es validación y preparación. Y solo se alcanza tras <code>APROBADO</code>.</p>
+    </div>
+    <div class="idea" style="--k:#0f766e">
+      <span class="n">03</span>
+      <h3><code>payment_id</code> = gate + idempotencia</h3>
+      <p>Es el candado (sin él no hay pago) y la clave que garantiza que un reintento devuelve el mismo folio, nunca un doble cargo.</p>
+    </div>
+    <div class="idea" style="--k:var(--as)">
+      <span class="n">04</span>
+      <h3>El MCP pregunta, no recibe</h3>
+      <p><code>sondear()</code> consulta hacia afuera. No hay callback entrante → <code>mcp_cuentas</code> no abre puerto de host → se respeta el Principio X.</p>
+    </div>
+    <div class="idea" style="--k:var(--sens)">
+      <span class="n">05</span>
+      <h3>El LLM es ciego a lo sensible</h3>
+      <p>No ve el número de origen (usa <code>id_ref</code>), ni el beneficiario en claro (enmascarado), ni la URL de autorización (la maneja el cliente).</p>
+    </div>
+  </div>
+
+  <footer>ManuBank · src/mcp_cuentas — preparar_pago / confirmar_pago · Device Grant (RFC 8628) + RAR (RFC 9396)</footer>
+
+</div>

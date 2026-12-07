@@ -86,3 +86,29 @@ def test_url_solo_en_requiere_autorizacion_no_en_terminal():
     assert "url" in r1  # la URL solo aparece en requiere_autorizacion (la consume el cliente)
     r2 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
     assert r2["resultado"] == "pago_realizado" and "url" not in r2
+
+
+def test_020_binding_no_coincide_no_ejecuta_ni_filtra():
+    # [020] SEC-015: binding manipulado ⇒ pago_no_autorizado, sin ejecutar y sin filtrar URL/token/hash.
+    client = _client()
+    jwt = emitir_jwt("cli-001")
+    id_ref = client.invocar("consultar_cuentas_tool", {"jwt_usuario": jwt})["cuentas"][0]["id_ref"]
+    pid = client.invocar(
+        "preparar_pago_tool",
+        {
+            "jwt_usuario": jwt,
+            "id_ref": id_ref,
+            "beneficiario": "0099-8877-6655-4321",
+            "importe": "200.00",
+            "moneda": "PEN",
+        },
+    )["payment_id"]
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    dc = client.autorizacion_pagos.ultimo_device_code
+    client.autorizacion_pagos._bindings[dc]["paymentId"] = "pay_otro"
+    client.autorizacion_pagos.aprobar(dc)
+    r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r["resultado"] == "pago_no_autorizado"
+    assert client._core._pagos_ejecutados == 0
+    for fuga in ("url", "token", "creditorAccountHash", "beneficiario"):
+        assert fuga not in r

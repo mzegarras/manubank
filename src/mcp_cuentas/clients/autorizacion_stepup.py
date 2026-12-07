@@ -56,11 +56,20 @@ class AutorizacionStepUp(Protocol):
         self,
         *,
         jwt_usuario: str | None,
+        payment_id: str,
         importe: Decimal,
         moneda: str,
         beneficiario_masked: str,
+        beneficiario_hash: str,
     ) -> AutorizacionIniciada:
-        """Inicia el Device Grant ligando monto+beneficiario (RAR); devuelve la URL + el device_code."""
+        """Inicia el Device Grant ligando `payment_id`+monto+**hash del beneficiario** (RAR); devuelve
+        URL + device_code.
+
+        [020] El binding es por **instancia** (`payment_id`) y por **hash del beneficiario**
+        (`beneficiario_hash`, SHA-256 de la cuenta completa): dos pagos idénticos no comparten
+        autorización y el AS del borde no recibe el beneficiario en claro. El `masked` solo se envía para
+        mostrar. El MCP **reverifica** este binding a la vuelta (SEC-015).
+        """
         ...
 
     def sondear(self, *, jwt_usuario: str | None, device_code: str) -> ResultadoAutorizacion:
@@ -82,21 +91,27 @@ class AutorizacionStepUpHttp:
         self,
         *,
         jwt_usuario: str | None,
+        payment_id: str,
         importe: Decimal,
         moneda: str,
         beneficiario_masked: str,
+        beneficiario_hash: str,
     ) -> AutorizacionIniciada:
         import json
 
         import httpx
 
-        # RFC 9396: authorization_details liga la aprobación a esta transferencia (monto+beneficiario).
+        # RFC 9396: authorization_details liga la aprobación a ESTA transferencia. `paymentId` fija el
+        # binding por instancia y `creditorAccountHash` el beneficiario (sin PII en claro al borde);
+        # el MCP reverifica ambos a la vuelta (SEC-015). `masked` solo para mostrar en el consentimiento.
         detalles = json.dumps(
             [
                 {
                     "type": "payment_initiation",
+                    "paymentId": payment_id,
                     "instructedAmount": {"amount": str(importe), "currency": moneda},
                     "creditorAccount": {"masked": beneficiario_masked},
+                    "creditorAccountHash": beneficiario_hash,
                 }
             ]
         )
@@ -168,19 +183,33 @@ class AutorizacionStepUpFake:
     ultimo_device_code: str | None = (
         None  # para que las pruebas transicionen sin rastrear el código
     )
+    ultimo_payment_id: str | None = None  # binding por instancia registrado en el último iniciar()
+    # [020] authorization_details atestiguado por device_code: el token aprobado lo porta para que el
+    # MCP reverifique el binding SIN red (SEC-015). Un test puede manipularlo para forzar no-coincidencia.
+    _bindings: dict[str, dict] = field(default_factory=dict)
 
     def iniciar(
         self,
         *,
         jwt_usuario: str | None,
+        payment_id: str,
         importe: Decimal,
         moneda: str,
         beneficiario_masked: str,
+        beneficiario_hash: str,
     ) -> AutorizacionIniciada:
         self._contador += 1
         device_code = f"dev_{self._contador}"
         self._estados[device_code] = self.estado_inicial
         self.ultimo_device_code = device_code
+        self.ultimo_payment_id = payment_id
+        self._bindings[device_code] = {
+            "type": "payment_initiation",
+            "paymentId": payment_id,
+            "instructedAmount": {"amount": str(importe), "currency": moneda},
+            "creditorAccount": {"masked": beneficiario_masked},
+            "creditorAccountHash": beneficiario_hash,
+        }
         return AutorizacionIniciada(
             url=f"{self.url_base}?user_code={device_code}", device_code=device_code
         )
@@ -188,7 +217,17 @@ class AutorizacionStepUpFake:
     def sondear(self, *, jwt_usuario: str | None, device_code: str) -> ResultadoAutorizacion:
         estado = self._estados.get(device_code, EstadoAutorizacion.pendiente)
         if estado == EstadoAutorizacion.aprobado:
-            return ResultadoAutorizacion(estado=estado, token_transaccion=f"txtok_{device_code}")
+            # [020] El token aprobado porta el authorization_details atestiguado (JWT sin verificar firma,
+            # coherente con la ruta de prueba): el MCP lo decodifica y reverifica el binding.
+            import jwt as _jwt
+
+            detalle = self._bindings.get(device_code, {})
+            token = _jwt.encode(
+                {"authorization_details": [detalle] if detalle else []},
+                "fake-stepup",
+                algorithm="HS256",
+            )
+            return ResultadoAutorizacion(estado=estado, token_transaccion=token)
         return ResultadoAutorizacion(estado=estado)
 
     # ---- control de pruebas / AS fake del demo ----

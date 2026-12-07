@@ -28,12 +28,17 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria, IntentPago
+from src.mcp_cuentas.binding import binding_coincide
 from src.mcp_cuentas.clients.autorizacion_stepup import (
     AutorizacionNoDisponible,
     AutorizacionStepUp,
     EstadoAutorizacion,
 )
-from src.mcp_cuentas.clients.core_cuentas import CoreCuentasClient, CoreNoDisponible
+from src.mcp_cuentas.clients.core_cuentas import (
+    CoreCuentasClient,
+    CoreNoDisponible,
+    FondosInsuficientes,
+)
 from src.mcp_cuentas.models_pago import Comprobante, EstadoIntent
 from src.shared import auditoria
 from src.shared.seguridad.contexto import ContextoInvalido
@@ -67,22 +72,43 @@ def _auditar(contexto, resultado, timestamp, *, referencia=None):
     )
 
 
+def _cerrar_reserva(core, jwt_usuario, payment_id) -> None:
+    """[020] Cierra la reserva (best-effort): un fallo al cerrar no debe enmascarar el resultado."""
+    try:
+        core.cancelar(jwt_usuario=jwt_usuario, payment_id=payment_id)
+    except CoreNoDisponible:
+        pass
+
+
 def _ejecutar(
     *, intent: IntentPago, jwt_usuario, core, almacen, contexto, timestamp
 ) -> RespuestaConfirmar:
-    """Ejecuta el pago en el core (idempotente) y marca el intent como ejecutado. Gate VIII: solo se
-    llama con autorización aprobada y token de transacción no vacío."""
+    """Verifica el binding del token (SEC-015) y captura la reserva en el core (idempotente). Gate VIII:
+    solo se llama con autorización aprobada y token de transacción no vacío."""
+    # [020] Verificar el binding ANTES de capturar. El token es material de verificación, no instrucción
+    # (INV-020-3): si el authorization_details no coincide con el intento ⇒ no se ejecuta (SEC-015).
+    if not binding_coincide(
+        token_transaccion=intent.token_transaccion,
+        payment_id=intent.payment_id,
+        importe=intent.importe,
+        moneda=intent.moneda,
+        beneficiario_hash=intent.beneficiario_hash,
+    ):
+        intent.estado = EstadoIntent.no_autorizado
+        _cerrar_reserva(core, jwt_usuario, intent.payment_id)
+        _auditar(contexto, "pago_no_autorizado", timestamp)
+        return RespuestaConfirmar(resultado="pago_no_autorizado", payment_id=intent.payment_id)
+    # Captura por payment_id: el core ejecuta con la instrucción reservada (no reenviamos importe/benef.).
     try:
-        folio = core.pagar(
+        folio = core.capturar(
             jwt_usuario=jwt_usuario,
+            payment_id=intent.payment_id,
             token_transaccion=intent.token_transaccion or "",
-            origen=intent.origen_numero,
-            beneficiario=intent.beneficiario,
-            importe=intent.importe,
-            moneda=intent.moneda,
-            concepto=intent.concepto,
-            clave_idempotencia=intent.payment_id,
         )
+    except FondosInsuficientes:
+        _cerrar_reserva(core, jwt_usuario, intent.payment_id)
+        _auditar(contexto, "fondos_insuficientes", timestamp)
+        return RespuestaConfirmar(resultado="fondos_insuficientes", payment_id=intent.payment_id)
     except CoreNoDisponible:
         _auditar(contexto, "error_origen", timestamp)
         return RespuestaConfirmar(resultado="error_origen", payment_id=intent.payment_id)
@@ -135,11 +161,16 @@ def confirmar_pago(
         )
 
     # 4b. Estados terminales previos.
+    if (
+        intent.estado == EstadoIntent.no_autorizado
+    ):  # [020] binding no coincidió en un intento previo
+        return RespuestaConfirmar(resultado="pago_no_autorizado", payment_id=intent.payment_id)
     if intent.estado == EstadoIntent.rechazado:
         return RespuestaConfirmar(resultado="pago_rechazado", payment_id=intent.payment_id)
     if intent.estado == EstadoIntent.expirado or almacen.vencido(intent, ahora=ahora):
         if intent.estado != EstadoIntent.expirado:
             intent.estado = EstadoIntent.expirado
+            _cerrar_reserva(core, jwt_usuario, intent.payment_id)  # [020] no dejar reserva colgada
             _auditar(contexto, "pago_expirado", timestamp)
         return RespuestaConfirmar(resultado="pago_expirado", payment_id=intent.payment_id)
 
@@ -148,9 +179,11 @@ def confirmar_pago(
         try:
             iniciada = autorizacion.iniciar(
                 jwt_usuario=jwt_usuario,
+                payment_id=intent.payment_id,
                 importe=intent.importe,
                 moneda=intent.moneda,
                 beneficiario_masked=intent.beneficiario_masked,
+                beneficiario_hash=intent.beneficiario_hash,
             )
         except AutorizacionNoDisponible:
             _auditar(contexto, "error_origen", timestamp)
@@ -180,10 +213,16 @@ def confirmar_pago(
         return RespuestaConfirmar(resultado="pago_pendiente", payment_id=intent.payment_id)
     if res.estado == EstadoAutorizacion.rechazado:
         intent.estado = EstadoIntent.rechazado
+        _cerrar_reserva(
+            core, jwt_usuario, intent.payment_id
+        )  # [020] cerrar la reserva no capturada
         _auditar(contexto, "pago_rechazado", timestamp)
         return RespuestaConfirmar(resultado="pago_rechazado", payment_id=intent.payment_id)
     if res.estado == EstadoAutorizacion.expirado:
         intent.estado = EstadoIntent.expirado
+        _cerrar_reserva(
+            core, jwt_usuario, intent.payment_id
+        )  # [020] cerrar la reserva no capturada
         _auditar(contexto, "pago_expirado", timestamp)
         return RespuestaConfirmar(resultado="pago_expirado", payment_id=intent.payment_id)
 

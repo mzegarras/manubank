@@ -26,10 +26,14 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria
-from src.mcp_cuentas.clients.core_cuentas import CoreCuentasClient, CoreNoDisponible
+from src.mcp_cuentas.clients.core_cuentas import (
+    CoreCuentasClient,
+    CoreNoDisponible,
+    FondosInsuficientes,
+)
 from src.mcp_cuentas.models_pago import ResumenPago, enmascarar, sanear_concepto
 from src.shared import auditoria
-from src.shared.identificadores import normalizar_numero
+from src.shared.identificadores import derivar_hash_beneficiario, normalizar_numero
 from src.shared.seguridad.contexto import ContextoInvalido
 from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
 from src.shared.tokenizacion_cliente import (
@@ -167,7 +171,43 @@ def preparar_pago(
         )
         return RespuestaPreparar(resultado="datos_invalidos")
 
-    # 6-7. Enmascarar + sanear y crear el intent (gate/idempotencia por payment_id).
+    # 6. [020] Registrar la reserva en el core ANTES de autorizar (fuente de verdad durable + validación
+    # de fondos, sin hold). Comparte el payment_id con el intent (clave de idempotencia). Fondos
+    # insuficientes ⇒ fondos_insuficientes SIN iniciar step-up (INV-020-4); caída ⇒ error_origen.
+    payment_id = almacen.generador_id()
+    beneficiario_hash = derivar_hash_beneficiario(beneficiario_limpio)
+    try:
+        reserva_ref = core.registrar(
+            jwt_usuario=jwt_usuario,  # type: ignore[arg-type]
+            payment_id=payment_id,
+            origen=origen_numero,
+            beneficiario=beneficiario_limpio,
+            importe=monto,
+            moneda=cuenta.moneda,
+            concepto=sanear_concepto(concepto),
+        )
+    except FondosInsuficientes:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion=_OPERACION,
+            resultado="fondos_insuficientes",
+            num_items=0,
+            timestamp=timestamp,
+            capacidad=_CAPACIDAD,
+        )
+        return RespuestaPreparar(resultado="fondos_insuficientes")
+    except CoreNoDisponible:
+        auditoria.registrar(
+            contexto=contexto,
+            operacion=_OPERACION,
+            resultado="error_origen",
+            num_items=0,
+            timestamp=timestamp,
+            capacidad=_CAPACIDAD,
+        )
+        return RespuestaPreparar(resultado="error_origen")
+
+    # 7. Enmascarar + sanear y crear el intent (gate/idempotencia por payment_id), ligado a la reserva.
     intent = almacen.crear(
         terna=contexto.particion,
         origen_numero=origen_numero,
@@ -178,15 +218,19 @@ def preparar_pago(
         moneda=cuenta.moneda,
         concepto=sanear_concepto(concepto),
         ahora=ahora,
+        payment_id=payment_id,
+        beneficiario_hash=beneficiario_hash,
+        reserva_ref=reserva_ref,
     )
 
-    # 8. Auditar (sin PII: ni importe, ni beneficiario, ni número; solo capacidad y resultado).
+    # 8. Auditar (sin PII: ni importe, ni beneficiario, ni número; solo capacidad, resultado, referencia).
     auditoria.registrar(
         contexto=contexto,
         operacion=_OPERACION,
         resultado="pago_preparado",
         num_items=0,
         timestamp=timestamp,
+        referencia=reserva_ref,
         capacidad=_CAPACIDAD,
     )
 

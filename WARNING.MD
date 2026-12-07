@@ -797,6 +797,50 @@ el LLM se **preserva** (sigue como argumento excluido del schema, ahora resuelto
 
 ---
 
+## SEC-015 — Binding de autorización del pago registrado pero no verificado a la vuelta
+- **Severidad**: Alta
+- **Estado**: Cerrada (por `020`)
+- **Fecha de registro**: 2026-12-07
+- **Feature / módulo**: `019` (detectada) → `020` (remediada); `src/mcp_cuentas`
+- **Principio incumplido**: VIII (Operaciones con efecto) — el gate de autorización no era verificable
+  extremo a extremo.
+
+**Descripción**: En `019`, el step-up emitía un `authorization_details` (RAR) pero el MCP tomaba el
+`token_transaccion` aprobado **tal cual** y ejecutaba sin comprobar que la autorización correspondiera a
+*ese* pago. El binding quedaba por **valores** (y a partir del hotfix inicial de `020`, con `paymentId`
+en el RAR) pero **no se hacía cumplir** a la vuelta.
+**Impacto**: un token aprobado para otro pago (o manipulado en monto/beneficiario) podía, en principio,
+ejecutar esta transferencia; el `authorization_details` no actuaba como control efectivo.
+**Condición de uso**: N/A (cerrada).
+**Remediación comprometida**: `020` US1 — el MCP decodifica el `authorization_details` del token
+**offline** y exige `paymentId` + importe + **hash del beneficiario** == intento **antes** de capturar;
+fail-closed (INV-020-1/2). El token es material de verificación, nunca instrucción (INV-020-3).
+**Detección / verificación**: `tests/integration/test_sec015_binding.py`,
+`tests/unit/test_binding_pago.py`, eval `tests/evals/estructurales/test_principio_viii_pago.py`.
+
+## SEC-016 — Instrucción de pago no registrada en el core antes de autorizar (single-shot sin reserva)
+- **Severidad**: Media
+- **Estado**: Cerrada (por `020`)
+- **Fecha de registro**: 2026-12-07
+- **Feature / módulo**: `019` (detectada) → `020` (remediada); `src/mcp_cuentas`
+- **Principio incumplido**: VIII (Operaciones con efecto) — la fuente de verdad de la instrucción vivía
+  solo en estado efímero.
+
+**Descripción**: En `019` el core se tocaba una sola vez al final (single-shot, idempotente por
+`payment_id`) y la instrucción de pago vivía únicamente en el `IntentPago` **en memoria** del MCP.
+**Impacto**: el cliente podía **aprobar y luego fallar por saldo** (no se validaban fondos antes de
+autorizar) y la instrucción se **perdía** si el MCP se reiniciaba tras la aprobación.
+**Condición de uso**: N/A (cerrada).
+**Remediación comprometida**: `020` US2 — `preparar_pago` **registra** el pago en el core (valida
+fondos, **sin hold**) antes de autorizar y `confirmar_pago` **captura** por `payment_id` (el core
+ejecuta con la instrucción guardada). Idempotencia preservada; reservas no capturadas se **cierran**
+(US3). Residual aceptado: sin hold, una retirada concurrente entre preparar y capturar puede hacer
+fallar la captura (sin cargo; se cierra la reserva; ver research D3).
+**Detección / verificación**: `tests/integration/test_sec016_reserva.py`,
+`tests/unit/test_core_reservas.py`, escenarios E4/E5/E7 en `tests/integration/test_pago_stepup.py`.
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 
