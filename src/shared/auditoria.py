@@ -52,6 +52,7 @@ Resultado = Literal[
     "datos_invalidos",  # [019] datos del pago inválidos (importe/moneda/beneficiario), sin tocar el core
     "fondos_insuficientes",  # [020] la cuenta origen no cubre el importe (en preparación o captura)
     "pago_no_autorizado",  # [020] el binding del token no coincide con el intento (SEC-015), no se ejecuta
+    "reserva_registrada",  # [021] el core registró una reserva de pago (intención; aún no capturada)
 ]
 
 

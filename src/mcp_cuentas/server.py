@@ -36,7 +36,34 @@ from src.shared.seguridad.verificacion import validar_credencial, verificador_de
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
-_core = CoreCuentasFake() if _config.core_fake else CoreCuentasHttp(_config.core_cuentas_url)
+
+
+def _construir_core():
+    # [021] Core real por HTTP (o fake en memoria para prueba/demo). En modo real el MCP eleva el
+    # transporte a OBO: canjea el token entrante por uno `aud=manubank-core` con el scope de la
+    # capacidad (act=gateway→mcp), igual que el canje MCP→vault de [018]. Gated: sin OIDC/token-exchange
+    # configurado (modo prueba) ⇒ delegado None ⇒ se envía el JWT crudo (sin cambio de comportamiento).
+    if _config.core_fake:
+        return CoreCuentasFake()
+    delegado = None
+    # Gated por `MANUBANK_CORE_OBO` (default off): en el demo el tramo MCP→core corre relajado
+    # (reenvía el JWT de usuario, que el core verifica por firma) para no exigir la cascada de
+    # audiencias por-cliente de Keycloak (SEC-017, misma postura que el canje MCP→vault de [018]).
+    _core_obo = os.getenv("MANUBANK_CORE_OBO", "false").lower() in ("1", "true", "yes")
+    if _core_obo and _config.token_exchange_url_efectiva and _config.oidc_client_id:
+        from src.shared.seguridad.token_exchange import TokenExchangeHttp
+
+        delegado = TokenExchangeHttp(
+            token_exchange_url=_config.token_exchange_url_efectiva,
+            client_id=_config.oidc_client_id,
+            client_secret=_config.oidc_client_secret,
+        )
+    return CoreCuentasHttp(
+        _config.core_cuentas_url, delegado=delegado, core_audiencia="manubank-core"
+    )
+
+
+_core = _construir_core()
 
 
 def _construir_tokenizador():

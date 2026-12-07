@@ -45,3 +45,6 @@ logs/
 .claude/*.local.json
 .claude/.credentials.json
 CLAUDE.local.md
+
+# [021] BD SQLite del core (no versionar)
+*.db

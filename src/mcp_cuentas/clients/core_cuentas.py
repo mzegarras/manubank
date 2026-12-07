@@ -112,20 +112,64 @@ class CoreCuentasClient(Protocol):
 
 
 class CoreCuentasHttp:
-    """Implementación real: llama al core por red privada con el JWT del usuario."""
+    """Implementación real: llama al core por red privada.
 
-    def __init__(self, base_url: str, *, timeout: float = 5.0) -> None:
+    [021] **Transporte de credencial elevable a OBO** (única excepción de FR-025): si se inyecta
+    `delegado` (un `ProveedorTokenDelegado`), adjunta un **token delegado** `aud=manubank-core` con el
+    **scope de la capacidad** en `Authorization` (reemplaza el JWT de usuario crudo que se enviaba);
+    sin `delegado`, envía el `jwt_usuario` tal cual (modo prueba/relajado, como hasta hoy). `http`
+    inyectable (p. ej. el `TestClient` del core en pruebas). El mapeo de errores se conserva
+    (409→`FondosInsuficientes`; resto→`CoreNoDisponible`) para el drop-in (research.md D7).
+    """
+
+    # Scopes por capacidad (mínimo privilegio, Principio X). Ver contracts/core-cuentas.http.md §0.
+    _SCOPE_CUENTAS = "core:cuentas:leer"
+    _SCOPE_MOVIMIENTOS = "core:cuentas:movimientos:leer"
+    _SCOPE_REGISTRAR = "core:pagos:registrar"
+    _SCOPE_CAPTURAR = "core:pagos:capturar"
+    _SCOPE_CANCELAR = "core:pagos:cancelar"
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 5.0,
+        http=None,
+        delegado=None,
+        core_audiencia: str = "manubank-core",
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
+        self._http = http  # objeto estilo httpx con .get/.post; None ⇒ httpx perezoso
+        self._delegado = delegado
+        self._core_audiencia = core_audiencia
+
+    def _cliente(self):
+        if self._http is not None:
+            return self._http
+        return httpx
+
+    def _auth(self, jwt_usuario: str, scope: str) -> str:
+        """Bearer a presentar al core: token delegado OBO (si hay `delegado`) o el JWT crudo."""
+        if self._delegado is None:
+            return jwt_usuario
+        from src.shared.seguridad.token_exchange import TokenDelegadoNoDisponible
+
+        try:
+            return self._delegado.token(
+                subject_token=jwt_usuario, audience=self._core_audiencia, scope=scope
+            )
+        except TokenDelegadoNoDisponible as exc:
+            raise CoreNoDisponible(str(exc)) from exc
 
     def cuentas_del_usuario(
         self, *, jwt_usuario: str, tipo: TipoCuenta | None = None
     ) -> list[Cuenta]:
         try:
-            # El JWT identifica al usuario; el core devuelve SOLO sus cuentas.
-            resp = httpx.get(
+            # La credencial identifica al usuario; el core devuelve SOLO sus cuentas.
+            resp = self._cliente().get(
                 f"{self._base_url}/cuentas",
-                headers={"Authorization": f"Bearer {jwt_usuario}"},
+                headers={"Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_CUENTAS)}"},
                 params={"tipo": tipo.value} if tipo else None,
                 timeout=self._timeout,
             )
@@ -145,11 +189,12 @@ class CoreCuentasHttp:
         numero: str | None = None,
     ) -> list[MovimientoCuenta]:
         try:
-            # El JWT identifica al usuario; el core devuelve SOLO los movimientos de sus cuentas.
             # `numero` acota (opcional) a una cuenta concreta ya validada como propia ([005]).
-            resp = httpx.get(
+            resp = self._cliente().get(
                 f"{self._base_url}/cuentas/movimientos",
-                headers={"Authorization": f"Bearer {jwt_usuario}"},
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_MOVIMIENTOS)}"
+                },
                 params={
                     "anio": anio,
                     "mes": mes,
@@ -176,13 +221,12 @@ class CoreCuentasHttp:
         concepto: str,
         clave_idempotencia: str,
     ) -> str:
-        # [019] El token de transacción (step-up aprobado) autoriza la ejecución; viaja en Authorization.
-        # La clave de idempotencia evita doble cargo ante reintentos (la honra el core).
+        # [019] Pago directo legacy: el core [021] NO expone este endpoint (FR-025b, código muerto).
         try:
-            resp = httpx.post(
+            resp = self._cliente().post(
                 f"{self._base_url}/cuentas/pagos",
                 headers={
-                    "Authorization": f"Bearer {jwt_usuario}",
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_REGISTRAR)}",
                     "X-Transaction-Token": token_transaccion,
                     "Idempotency-Key": clave_idempotencia,
                 },
@@ -214,9 +258,12 @@ class CoreCuentasHttp:
     ) -> str:
         # [020] Registra la reserva (valida fondos, sin hold) idempotente por payment_id.
         try:
-            resp = httpx.post(
+            resp = self._cliente().post(
                 f"{self._base_url}/cuentas/pagos/reservas",
-                headers={"Authorization": f"Bearer {jwt_usuario}", "Idempotency-Key": payment_id},
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_REGISTRAR)}",
+                    "Idempotency-Key": payment_id,
+                },
                 json={
                     "payment_id": payment_id,
                     "origen": origen,
@@ -240,10 +287,10 @@ class CoreCuentasHttp:
         if not token_transaccion:
             raise CoreNoDisponible("captura sin token de transacción")
         try:
-            resp = httpx.post(
+            resp = self._cliente().post(
                 f"{self._base_url}/cuentas/pagos/reservas/{payment_id}/captura",
                 headers={
-                    "Authorization": f"Bearer {jwt_usuario}",
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_CAPTURAR)}",
                     "X-Transaction-Token": token_transaccion,
                     "Idempotency-Key": payment_id,
                 },
@@ -260,9 +307,12 @@ class CoreCuentasHttp:
     def cancelar(self, *, jwt_usuario: str, payment_id: str) -> None:
         # [020] Cierre best-effort de la reserva; un error no debe enmascarar el resultado principal.
         try:
-            resp = httpx.post(
+            resp = self._cliente().post(
                 f"{self._base_url}/cuentas/pagos/reservas/{payment_id}/cancelacion",
-                headers={"Authorization": f"Bearer {jwt_usuario}", "Idempotency-Key": payment_id},
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_CANCELAR)}",
+                    "Idempotency-Key": payment_id,
+                },
                 timeout=self._timeout,
             )
             resp.raise_for_status()

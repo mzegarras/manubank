@@ -59,9 +59,17 @@ def test_inv_k17_clientes_de_servicio_y_usuario(clientes):
 def test_inv_k19_scopes_de_vault_minimo_privilegio(clientes):
     # [018] Los scopes de tipo del vault pasan a optionalClientScopes: el MCP los REQUIERE en el
     # canje encadenado MCP→vault (parameterized-scopes), ya no por defecto en todo token.
+    # [021] mcp-cuentas gana además los scopes del canje MCP→core (aud-core + capacidades del core),
+    # también OPCIONALES (mínimo privilegio: se piden por capacidad, no por defecto).
     assert set(clientes["mcp-cuentas"]["optionalClientScopes"]) == {
         "tokens:cuenta:emitir",
         "tokens:cuenta:resolver",
+        "aud-core",
+        "core:cuentas:leer",
+        "core:cuentas:movimientos:leer",
+        "core:pagos:registrar",
+        "core:pagos:capturar",
+        "core:pagos:cancelar",
     }
     assert set(clientes["mcp-tarjetas"]["optionalClientScopes"]) == {
         "tokens:tarjeta:emitir",

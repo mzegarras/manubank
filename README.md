@@ -208,8 +208,12 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta Keycloak + la frontera + los MCP + el vault y Redis + Jaeger (sin el agente todavía):
-docker compose up -d --build keycloak mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
+# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger (sin el agente todavía):
+docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
+#    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
+#     consulta por la red privada manubank-core (MANUBANK_CORE_FAKE=false), sin puerto de host ni target del
+#     gateway (Principio X). La BD se siembra sola al primer arranque y persiste en un volumen. El tramo
+#     MCP→core corre relajado en el demo (reenvía el JWT de usuario; canje OBO fake, WARNING.MD → SEC-017).
 #    [017] keycloak (authorization server) importa el realm de prueba (keycloak/realms/manubank-realm.json);
 #     multi-homeado en borde/interna/vault, NO es target del gateway (Principio X). Consola: http://localhost:8081
 #     (puerto de host configurable con KC_HOST_PORT; interno siempre 8080). Si choca, para el otro servicio.
@@ -350,7 +354,24 @@ almacén en memoria y reloj inyectado):
 # [020] binding verificado (SEC-015) + reserva/captura en el core (SEC-016)
 .venv/bin/python -m pytest tests/unit/test_binding_pago.py tests/unit/test_core_reservas.py \
   tests/integration/test_sec015_binding.py tests/integration/test_sec016_reserva.py
+# [021] core de cuentas (microservicio FastAPI + SQLite): lógica de negocio, contrato HTTP,
+#       resource-server (Principio X) y drop-in del MCP contra el core real
+.venv/bin/python -m pytest tests/unit/test_core_servicio.py tests/contract/test_core_cuentas_api.py \
+  tests/contract/test_core_resource_server.py tests/integration/test_core_drop_in.py
 ```
+
+**[021] Core de Cuentas (microservicio).** El core bancario deja de ser un fake en memoria y pasa a ser
+un **microservicio FastAPI + SQLite durable** (`src/core_cuentas/`), dueño de toda la lógica de negocio;
+el MCP solo orquesta. Para correrlo en local de forma aislada (BD temporal, modo prueba sin OBO):
+
+```bash
+MANUBANK_AUTH_FAKE=true MANUBANK_CORE_DB_PATH=/tmp/core_cuentas.db \
+  .venv/bin/python -m src.core_cuentas.server   # escucha en http://localhost:9004
+```
+
+En el stack Docker el MCP de cuentas lo consulta por la red privada `manubank-core`
+(`MANUBANK_CORE_FAKE=false`); el core no tiene puerto de host ni es target del gateway (Principio X). El
+tramo MCP→core corre relajado en el demo (reenvía el JWT de usuario; canje OBO fake → **SEC-017**).
 
 **[018] Delegación OBO / token-exchange (Principio X v2.0.0).** La auth entre componentes usa un
 **token de usuario delegado** (OAuth On-Behalf-Of, RFC 8693): el **gateway** canjea el JWT de usuario
@@ -370,7 +391,7 @@ y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.e
 `MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
 **stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
-Se espera **297 passed, 14 skipped, 2 xfailed** (las pruebas de identidad `[017]` corren **sin**
+Se espera **440 passed, 14 skipped, 2 xfailed** (las pruebas de identidad `[017]` corren **sin**
 Keycloak: usan un par RSA de prueba y un JWKS inyectado).
 
 - Los **14 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el

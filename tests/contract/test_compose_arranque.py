@@ -44,8 +44,9 @@ def test_mcp_cuentas_aislado_sin_puerto_de_host():
     mcp = compose["services"]["mcp-cuentas"]
     # FR-006: sin puerto de host.
     assert "ports" not in mcp or not mcp["ports"]
-    # [008] En la red interna (gateway→MCP) y en la del vault (MCP→tokenización); nunca en el borde.
-    assert set(mcp["networks"]) == {"manubank-interna", "manubank-vault"}
+    # [008] En la red interna (gateway→MCP) y en la del vault (MCP→tokenización); [021] además en la
+    # del core (MCP→core). Nunca en el borde (el agente no lo alcanza, Principio X).
+    assert set(mcp["networks"]) == {"manubank-interna", "manubank-vault", "manubank-core"}
     assert "manubank-borde" not in mcp["networks"]
 
 

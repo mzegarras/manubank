@@ -7,62 +7,97 @@
     {
       "name": "tokens:cuenta:emitir",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "tokens:cuenta:resolver",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "tokens:tarjeta:emitir",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "tokens:tarjeta:resolver",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "cuentas:leer",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "cuentas:movimientos:leer",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "tarjetas:leer",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "tarjetas:movimientos:leer",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "reclamos:preparar",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "reclamos:presentar",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "reclamos:leer",
       "protocol": "openid-connect",
-      "attributes": { "include.in.token.scope": "true", "display.on.consent.screen": "false" }
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     },
     {
       "name": "aud-mcp-cuentas",
       "protocol": "openid-connect",
-      "attributes": { "display.on.consent.screen": "false" },
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
       "protocolMappers": [
         {
           "name": "aud-mcp-cuentas",
@@ -79,7 +114,9 @@
     {
       "name": "aud-mcp-tarjetas",
       "protocol": "openid-connect",
-      "attributes": { "display.on.consent.screen": "false" },
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
       "protocolMappers": [
         {
           "name": "aud-mcp-tarjetas",
@@ -96,7 +133,9 @@
     {
       "name": "aud-mcp-reclamos",
       "protocol": "openid-connect",
-      "attributes": { "display.on.consent.screen": "false" },
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
       "protocolMappers": [
         {
           "name": "aud-mcp-reclamos",
@@ -109,6 +148,65 @@
           }
         }
       ]
+    },
+    {
+      "name": "aud-core",
+      "protocol": "openid-connect",
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-core",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-core",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "core:cuentas:leer",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:cuentas:movimientos:leer",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:pagos:registrar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:pagos:capturar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:pagos:cancelar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     }
   ],
   "clients": [
@@ -180,8 +278,19 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-cuentas-prueba",
-      "attributes": { "standard.token.exchange.enabled": "true" },
-      "optionalClientScopes": ["tokens:cuenta:emitir", "tokens:cuenta:resolver"],
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
+      "optionalClientScopes": [
+        "tokens:cuenta:emitir",
+        "tokens:cuenta:resolver",
+        "aud-core",
+        "core:cuentas:leer",
+        "core:cuentas:movimientos:leer",
+        "core:pagos:registrar",
+        "core:pagos:capturar",
+        "core:pagos:cancelar"
+      ],
       "protocolMappers": [
         {
           "name": "aud-vault",
@@ -203,8 +312,13 @@
       "standardFlowEnabled": false,
       "directAccessGrantsEnabled": false,
       "secret": "secreto-mcp-tarjetas-prueba",
-      "attributes": { "standard.token.exchange.enabled": "true" },
-      "optionalClientScopes": ["tokens:tarjeta:emitir", "tokens:tarjeta:resolver"],
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      },
+      "optionalClientScopes": [
+        "tokens:tarjeta:emitir",
+        "tokens:tarjeta:resolver"
+      ],
       "protocolMappers": [
         {
           "name": "aud-vault",
@@ -251,7 +365,10 @@
           "name": "sub",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-sub-mapper",
-          "config": { "access.token.claim": "true", "introspection.token.claim": "true" }
+          "config": {
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
         },
         {
           "name": "aud-gateway",
@@ -286,6 +403,19 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "manubank-core",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "secreto-core-prueba",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
     }
   ],
   "users": [
@@ -297,8 +427,18 @@
       "email": "cli-001@prueba.local",
       "firstName": "Cliente",
       "lastName": "Uno",
-      "attributes": { "conversacionId": ["conv-demo-1"] },
-      "credentials": [{ "type": "password", "value": "prueba", "temporary": false }]
+      "attributes": {
+        "conversacionId": [
+          "conv-demo-1"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "prueba",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

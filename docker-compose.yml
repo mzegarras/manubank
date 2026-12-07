@@ -39,7 +39,12 @@ services:
       MANUBANK_MCP_TRANSPORT: streamable-http
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
-      MANUBANK_CORE_FAKE: "true"
+      # [021] Core real: el MCP deja de usar el core en memoria y consulta el microservicio
+      # `core-cuentas` (SQLite durable) por la red privada `manubank-core`. El tramo MCP→core corre
+      # relajado (MANUBANK_CORE_OBO sin setear ⇒ reenvía el JWT de usuario, que el core verifica por
+      # firma); el canje OBO downscoped queda fake en el demo (SEC-017), como el canje MCP→vault de [018].
+      MANUBANK_CORE_FAKE: "false"
+      MANUBANK_CORE_CUENTAS_URL: http://core-cuentas:9004
       # [018] Demo: vault EN MEMORIA (fake). La verificación OBO del tramo agente→gateway→MCP se
       # ejercita en vivo (abajo); el canje MCP→vault se deja fake para no requerir la cascada de
       # audiencias por-cliente del vault (que no es cliente Keycloak). Ver nota [018] en CLAUDE.md.
@@ -65,12 +70,15 @@ services:
       MANUBANK_PAGO_DOMINIOS_PERMITIDOS: ${MANUBANK_PAGO_DOMINIOS_PERMITIDOS:-manubank.test}
       MANUBANK_PAGO_AS_URL: ${MANUBANK_PAGO_AS_URL:-}
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
-    # ni desde el contenedor del agente, solo desde el gateway (interna) y el vault (vault).
+    # ni desde el contenedor del agente, solo desde el gateway (interna), el vault (vault) y el
+    # core (manubank-core, [021]).
     depends_on:
       - tokenizacion
+      - core-cuentas
     networks:
       - manubank-interna
       - manubank-vault
+      - manubank-core
 
   # MCP de Tarjetas (003): publica consultar_tarjetas por streamable-http. Segundo target del
   # gateway. Mismo aislamiento que cuentas: solo alcanzable por el gateway, sin puerto de host.
@@ -128,6 +136,32 @@ services:
     # Sin `ports:` a propósito: sin puerto de host; depuración vía `docker exec`.
     networks:
       - manubank-interna
+
+  # Core de Cuentas [021] — microservicio bancario real (FastAPI + SQLite durable). Dueño de TODA la
+  # lógica de negocio; reemplaza al core en memoria del MCP. Servicio INTERNO (Principio X): solo en la
+  # red privada `manubank-core`, SIN puerto de host y NO target del Gateway. El agente/gateway NO lo
+  # alcanzan. Verifica por firma (OIDC/JWKS) el token que le reenvía el MCP; la exigencia OBO
+  # (aud=manubank-core + scope) queda relajada en el demo (SEC-017; MANUBANK_APP_TOKEN_AUDIENCE sin setear).
+  core-cuentas:
+    build:
+      context: .
+      dockerfile: src/core_cuentas/docker/Dockerfile
+    environment:
+      MANUBANK_CORE_HOST: 0.0.0.0
+      MANUBANK_CORE_PORT: "9004"
+      MANUBANK_CORE_DB_PATH: /data/core_cuentas.db
+      MANUBANK_CORE_SEED: "true"
+      MANUBANK_CORE_RESERVA_TTL_SEGUNDOS: ${MANUBANK_CORE_RESERVA_TTL_SEGUNDOS:-600}
+      # [021] Verificación OIDC del token entrante contra el JWKS del realm (firma + iss + terna).
+      # JWT_AUDIENCE vacío ⇒ verify_aud=False (sirve el JWT de usuario reenviado por el MCP).
+      # APP_TOKEN_AUDIENCE SIN setear ⇒ modo relajado (no exige aud=manubank-core ni scope): SEC-017.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+    # Sin `ports:` a propósito (Principio X): sin puerto de host; depuración vía `docker exec`.
+    volumes:
+      - core-cuentas-datos:/data
+    networks:
+      - manubank-core
 
   # Servicio de tokenización [008] — vault interno. Emite id_ref + mostrar y resuelve para los MCP.
   # Solo en la red privada manubank-vault: NO está en el borde, NO tiene puerto de host y NO es
@@ -298,6 +332,8 @@ services:
       - manubank-borde
       - manubank-interna
       - manubank-vault
+      # [021] También en manubank-core para que el core verifique el JWT contra el JWKS del realm.
+      - manubank-core
 
 networks:
   manubank-borde:
@@ -312,3 +348,11 @@ networks:
   # Jaeger no abre ruta del agente a MCP/vault/almacén; el aislamiento se mantiene (FR-013).
   manubank-observabilidad:
     driver: bridge
+  # [021] Red privada del core: solo core-cuentas + mcp-cuentas (+ keycloak multi-homeado para el
+  # JWKS). NI el agente NI el gateway la alcanzan → el core queda aislado del borde (Principio X).
+  manubank-core:
+    driver: bridge
+
+volumes:
+  # [021] Volumen durable de la BD SQLite del core (sobrevive a reinicios, FR-021).
+  core-cuentas-datos:
