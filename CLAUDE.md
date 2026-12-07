@@ -374,6 +374,31 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `authorization_details` (token). Estados aditivos: `fondos_insuficientes`, `pago_no_autorizado`
   (binding no coincide, ≠ `pago_rechazado`). No toca `gateway/agentgateway/config.yaml`; Principio X/IV
   intactos (verificación offline, sin puerto nuevo). `[020]`
+- **`src/core_cuentas/` — el core bancario como microservicio real** `[021]`: hasta ahora el "core" solo
+  existía como cliente del MCP (`CoreCuentasFake` en memoria + `CoreCuentasHttp` apuntando a la nada). `[021]`
+  lo materializa como **microservicio interno FastAPI + SQLite durable**, **espejo estructural de
+  `src/tokenizacion/`** (server perezoso + verificador OIDC + fail-closed de arranque), dueño de **TODA la
+  lógica de negocio** (pertenencia, fondos, ciclo de vida del pago, idempotencia, expiración); el MCP solo
+  orquesta (tokeniza, confirma, audita), **sin reglas de negocio**. Es **drop-in de `CoreCuentasFake` a
+  nivel de operaciones**: implementa el **contrato HTTP que `CoreCuentasHttp` ya consumía** (`GET /cuentas`,
+  `GET /cuentas/movimientos`, `POST /cuentas/pagos/reservas`, `.../captura`, `.../cancelacion`) — activar el
+  core real (`MANUBANK_CORE_FAKE=false`) **no toca handlers, schemas de tools ni el agente**. Sin dependencias
+  nuevas (`sqlite3` es stdlib). `[021]`
+- **Frontera y credencial del core** `[021]`: el core es **servicio interno** (Principio X) — vive en la red
+  privada nueva **`manubank-core`** (core + `mcp-cuentas` + keycloak multi-homeado para el JWKS), **sin puerto
+  de host** y **NO target del Gateway**. Se verifica como **resource server** del token delegado OBO
+  (`aud=manubank-core` + scope por capacidad: `core:cuentas:leer`, `core:cuentas:movimientos:leer`,
+  `core:pagos:{registrar,capturar,cancelar}`), fail-closed, reutilizando `validar_credencial`/
+  `verificador_desde_config`. La **única excepción** al "no tocar el MCP" (FR-025) es el **transporte de
+  credencial** de `CoreCuentasHttp`: gana `delegado`/`core_audiencia` y adjunta el token delegado (canje
+  encadenado MCP→core reutilizando `shared/seguridad/token_exchange.py`), gated por `MANUBANK_CORE_OBO`
+  (default off ⇒ reenvía el JWT de usuario; el demo corre relajado como el vault de [018] → **SEC-017**). `[021]`
+- **Reserva/captura en el core** `[021]`: `registrar` valida pertenencia + fondos **sin hold** (saldo intacto)
+  e idempotente por `payment_id`; `capturar` ejecuta con la **instrucción guardada** (ignora datos reenviados),
+  **debita el saldo** del origen, revalida fondos en transacción e idempotente (mismo folio, sin re-debitar);
+  **expiración perezosa** por **TTL propio del core** (`MANUBANK_CORE_RESERVA_TTL_SEGUNDOS`, al capturar, sin
+  barrido). La BD SQLite es **durable** (volumen) y se **siembra solo si está vacía**. `auditoria.Resultado`
+  suma `reserva_registrada` (aditivo). `[021]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

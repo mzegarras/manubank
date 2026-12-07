@@ -841,6 +841,40 @@ fallar la captura (sin cargo; se cierra la reserva; ver research D3).
 
 ---
 
+## SEC-017 — Canje OBO MCP→core en modo relajado en el demo (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-07
+- **Feature / módulo**: `021-core-cuentas-fastapi`
+- **Principio afectado**: X — Frontera de confianza del Gateway (delegación OBO entre componentes).
+
+**Descripción**: El core de cuentas `[021]` se verifica como **resource server** del token delegado
+(`aud=manubank-core` + scope de capacidad, fail-closed) y el diseño está cerrado y **probado offline**
+(`tests/contract/test_core_resource_server.py`). Sin embargo, en el **demo** (`docker-compose.yml`) el
+tramo MCP→core corre **relajado**: el MCP reenvía el **JWT de usuario** (que el core verifica por
+**firma** vía JWKS) en vez de un token delegado downscoped `aud=manubank-core`. El canje se deja detrás
+del flag `MANUBANK_CORE_OBO` (off por defecto), para no requerir la cascada de audiencias por-cliente de
+Keycloak. Es la **misma postura** que el canje MCP→vault de [018].
+
+**Impacto**: En el demo, el tramo MCP→core no ejercita el downscoping ni el *audience-binding* de la
+delegación OBO (sí la verificación de **firma/identidad** del llamante). La audiencia por-destino y el
+mínimo privilegio por scope quedan sin validar **en vivo** (sí en los tests de contrato). Solo entorno
+de prueba; el core sigue aislado en la red privada `manubank-core` (no alcanzable desde el borde).
+
+**Condición de uso**: Aceptable en entorno de prueba. Clase SEC-002/005 (tramo entre componentes sin
+token delegado verificado, apoyado en aislamiento de red).
+
+**Remediación comprometida**: Activar `MANUBANK_CORE_OBO=true` con el canje encadenado MCP→core en vivo
+una vez resuelta la cascada de audiencias por-cliente de Keycloak (dependiente de SEC-013), exigiendo
+`MANUBANK_APP_TOKEN_AUDIENCE=manubank-core` en el core; cierre conjunto con SEC-002/005/013.
+
+**Detección / verificación**: `docker-compose.yml` (core-cuentas sin `MANUBANK_APP_TOKEN_AUDIENCE`;
+mcp-cuentas sin `MANUBANK_CORE_OBO`). El rechazo resource-server del core está cubierto por
+`tests/contract/test_core_resource_server.py` (aud ajena ⇒ 401, scope insuficiente ⇒ 403).
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 
