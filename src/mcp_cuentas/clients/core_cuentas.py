@@ -10,6 +10,7 @@ demo, y una HTTP (`CoreCuentasHttp`) para el core real.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from typing import Protocol
@@ -20,8 +21,28 @@ from src.mcp_cuentas.models import Cuenta, EstadoCuenta, MovimientoCuenta, TipoC
 from src.shared.identificadores import normalizar_numero
 
 
+@dataclass
+class _ReservaFake:
+    """[020] Reserva en memoria del core fake (fuente de verdad durable; sin hold de fondos)."""
+
+    payment_id: str
+    reserva_ref: str
+    origen: str
+    beneficiario: str
+    importe: Decimal
+    moneda: str
+    concepto: str
+    estado: str = "registrada"  # registrada | capturada | cerrada
+    folio: str | None = None
+
+
 class CoreNoDisponible(Exception):
     """El core no respondió o devolvió un error — se traduce a `error_origen`."""
+
+
+class FondosInsuficientes(Exception):
+    """[020] La cuenta origen no cubre el importe. NO es un fallo del core (no es `error_origen`):
+    el handler lo mapea a `fondos_insuficientes`."""
 
 
 class CoreCuentasClient(Protocol):
@@ -56,6 +77,37 @@ class CoreCuentasClient(Protocol):
         `clave_idempotencia` (derivada del `payment_id`) garantiza que un reintento con la misma clave
         NO produzca un segundo cargo: devuelve el mismo folio (INV-MP4).
         """
+        ...
+
+    def registrar(
+        self,
+        *,
+        jwt_usuario: str,
+        payment_id: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+    ) -> str:
+        """[020] Registra el pago como RESERVA (fuente de verdad durable) y devuelve `reserva_ref`.
+
+        Valida pertenencia del origen y **fondos** (`saldo_disponible >= importe`) **sin retener/hold**
+        (research D3). Idempotente por `payment_id`: registrar de nuevo devuelve la misma `reserva_ref`.
+        Fondos insuficientes ⇒ `FondosInsuficientes`. NUNCA mueve dinero (INV-M-R*).
+        """
+        ...
+
+    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
+        """[020] Captura la reserva de `payment_id` ejecutando con la instrucción GUARDADA (INV-020-3):
+        no recibe importe/beneficiario. Idempotente (mismo folio). Requiere token de transacción no vacío.
+        Reserva cerrada ⇒ `CoreNoDisponible`; fondos ya insuficientes (carrera, D3) ⇒ `FondosInsuficientes`.
+        """
+        ...
+
+    def cancelar(self, *, jwt_usuario: str, payment_id: str) -> None:
+        """[020] Cierra la reserva de `payment_id` (terminal, no capturable). Idempotente y best-effort;
+        sin fondos retenidos no hay importe que devolver (INV-M-X*)."""
         ...
 
 
@@ -149,6 +201,74 @@ class CoreCuentasHttp:
             raise CoreNoDisponible(str(exc)) from exc
         return str(datos["folio"])
 
+    def registrar(
+        self,
+        *,
+        jwt_usuario: str,
+        payment_id: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+    ) -> str:
+        # [020] Registra la reserva (valida fondos, sin hold) idempotente por payment_id.
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/cuentas/pagos/reservas",
+                headers={"Authorization": f"Bearer {jwt_usuario}", "Idempotency-Key": payment_id},
+                json={
+                    "payment_id": payment_id,
+                    "origen": origen,
+                    "beneficiario": beneficiario,
+                    "importe": str(importe),
+                    "moneda": moneda,
+                    "concepto": concepto,
+                },
+                timeout=self._timeout,
+            )
+            if resp.status_code == 409:  # el core señala fondos insuficientes
+                raise FondosInsuficientes(payment_id)
+            resp.raise_for_status()
+            datos = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise CoreNoDisponible(str(exc)) from exc
+        return str(datos["reserva_ref"])
+
+    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
+        # [020] Captura por payment_id; el core ejecuta con la instrucción reservada (INV-020-3).
+        if not token_transaccion:
+            raise CoreNoDisponible("captura sin token de transacción")
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/cuentas/pagos/reservas/{payment_id}/captura",
+                headers={
+                    "Authorization": f"Bearer {jwt_usuario}",
+                    "X-Transaction-Token": token_transaccion,
+                    "Idempotency-Key": payment_id,
+                },
+                timeout=self._timeout,
+            )
+            if resp.status_code == 409:
+                raise FondosInsuficientes(payment_id)
+            resp.raise_for_status()
+            datos = resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise CoreNoDisponible(str(exc)) from exc
+        return str(datos["folio"])
+
+    def cancelar(self, *, jwt_usuario: str, payment_id: str) -> None:
+        # [020] Cierre best-effort de la reserva; un error no debe enmascarar el resultado principal.
+        try:
+            resp = httpx.post(
+                f"{self._base_url}/cuentas/pagos/reservas/{payment_id}/cancelacion",
+                headers={"Authorization": f"Bearer {jwt_usuario}", "Idempotency-Key": payment_id},
+                timeout=self._timeout,
+            )
+            resp.raise_for_status()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise CoreNoDisponible(str(exc)) from exc
+
 
 class CoreCuentasFake:
     """Core en memoria para pruebas/demo. Particiona por `sub` del JWT (sin verificar firma)."""
@@ -167,6 +287,9 @@ class CoreCuentasFake:
         self._pagos: dict[str, str] = {}
         self._pagos_ejecutados = 0
         self._folio_seq = 0
+        # [020] Reservas (patrón registro/captura/cancelación): payment_id → reserva. Sin hold de fondos.
+        self._reservas: dict[str, _ReservaFake] = {}
+        self._reserva_seq = 0
 
     def cuentas_del_usuario(
         self, *, jwt_usuario: str, tipo: TipoCuenta | None = None
@@ -227,6 +350,77 @@ class CoreCuentasFake:
         self._pagos[clave_idempotencia] = folio
         self._pagos_ejecutados += 1
         return folio
+
+    def _cuenta_de(self, *, jwt_usuario: str, origen: str) -> Cuenta | None:
+        return next(
+            (
+                c
+                for c in self.cuentas_del_usuario(jwt_usuario=jwt_usuario)
+                if normalizar_numero(c.numero_cuenta) == normalizar_numero(origen)
+            ),
+            None,
+        )
+
+    def registrar(
+        self,
+        *,
+        jwt_usuario: str,
+        payment_id: str,
+        origen: str,
+        beneficiario: str,
+        importe: Decimal,
+        moneda: str,
+        concepto: str,
+    ) -> str:
+        # [020] Idempotente: misma reserva_ref si ya existe. Valida pertenencia + fondos, SIN hold.
+        if payment_id in self._reservas:
+            return self._reservas[payment_id].reserva_ref
+        cuenta = self._cuenta_de(jwt_usuario=jwt_usuario, origen=origen)
+        if cuenta is None:
+            raise CoreNoDisponible("origen no pertenece al usuario")
+        if cuenta.saldo_disponible < importe:
+            raise FondosInsuficientes(payment_id)
+        self._reserva_seq += 1
+        reserva_ref = f"RSV-{self._reserva_seq:04d}"
+        self._reservas[payment_id] = _ReservaFake(
+            payment_id=payment_id,
+            reserva_ref=reserva_ref,
+            origen=origen,
+            beneficiario=beneficiario,
+            importe=importe,
+            moneda=moneda,
+            concepto=concepto,
+        )
+        return reserva_ref
+
+    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
+        # [020] Ejecuta con la instrucción GUARDADA (INV-020-3). Idempotente. Requiere token.
+        if not token_transaccion:
+            raise CoreNoDisponible("captura sin token de transacción")
+        reserva = self._reservas.get(payment_id)
+        if reserva is None:
+            raise CoreNoDisponible("reserva inexistente")
+        if reserva.estado == "capturada":
+            return reserva.folio or ""
+        if reserva.estado == "cerrada":
+            raise CoreNoDisponible("reserva cerrada")
+        # Revalida fondos: sin hold, una retirada concurrente puede dejar la cuenta sin saldo (D3).
+        cuenta = self._cuenta_de(jwt_usuario=jwt_usuario, origen=reserva.origen)
+        if cuenta is None or cuenta.saldo_disponible < reserva.importe:
+            raise FondosInsuficientes(payment_id)
+        self._folio_seq += 1
+        folio = f"PAY-{self._folio_seq:04d}"
+        reserva.estado = "capturada"
+        reserva.folio = folio
+        self._pagos[payment_id] = folio
+        self._pagos_ejecutados += 1
+        return folio
+
+    def cancelar(self, *, jwt_usuario: str, payment_id: str) -> None:
+        # [020] Cierra la reserva (terminal). No-op si ya está capturada o no existe. Idempotente.
+        reserva = self._reservas.get(payment_id)
+        if reserva is not None and reserva.estado == "registrada":
+            reserva.estado = "cerrada"
 
     @staticmethod
     def _claims(jwt_usuario: str) -> dict:

@@ -357,6 +357,23 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   degradable, hace *polling* de `confirmar_pago` hasta terminal), **nunca el LLM** (la URL no entra al
   contexto del modelo). Único wrapper del agente que **no es routing puro** (`tools/confirmar_pago.py`
   compone `construir_tool_mcp` con la interacción); el resto sigue siendo routing. `[019]`
+- **Autorización vinculada a la instancia + reserva/captura en el core (pago)** `[020]`: endurece el
+  step-up de `019` para que **el banco sea la única fuente de verdad** de la instrucción. (1) **Binding
+  verificado a la vuelta**: el `authorization_details` (RAR) del step-up lleva `paymentId` + importe +
+  **hash del beneficiario** (`shared/identificadores.derivar_hash_beneficiario`, SHA-256 normalizado; el
+  AS del borde no recibe el número en claro, SEC-004); el MCP lo **decodifica offline**
+  (`src/mcp_cuentas/binding.py` sobre `shared/seguridad/verificacion.claims_de_token`) y **exige
+  igualdad antes de ejecutar**, fail-closed. El token del AS es material de **verificación, nunca la
+  instrucción** de ejecución. **Cierra SEC-015**. (2) **Patrón registro/captura/cancelación en el core**
+  (authorize/capture): `CoreCuentasClient` gana `registrar`/`capturar`/`cancelar` (fake + http);
+  `preparar_pago` **registra** la reserva validando fondos **sin hold** (decisión de `020`: solo validar
+  saldo) y `confirmar_pago` **captura por solo `payment_id`** (el core ejecuta con la instrucción
+  guardada; no se reenvía importe/beneficiario). Idempotencia por `payment_id` extremo a extremo;
+  reservas no capturadas (rechazo/expiración/binding no coincidente/TTL) se **cierran**. **Cierra
+  SEC-016**. (3) **Invariante de consenso** antes de capturar: `IntentPago` ≡ reserva (core) ≡
+  `authorization_details` (token). Estados aditivos: `fondos_insuficientes`, `pago_no_autorizado`
+  (binding no coincide, ≠ `pago_rechazado`). No toca `gateway/agentgateway/config.yaml`; Principio X/IV
+  intactos (verificación offline, sin puerto nuevo). `[020]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -413,6 +430,12 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   clase SEC-006. Solo entorno de prueba; remediación junto con el mTLS de SEC-002/005.
 - **SEC-002 `[017]`**: remediación PARCIAL/en progreso — ver SEC-005; falta la política JWT de borde del
   gateway y el middleware de verificación del app-token en los MCP (seguimiento US2/US3).
+- **SEC-015 (CERRADA por `020`, Alta)**: era el **binding** del step-up emitido pero **no verificado** a
+  la vuelta (token tomado tal cual). `020` lo verifica offline (`paymentId` + importe + hash del
+  beneficiario == intento) antes de capturar, fail-closed. Test `tests/integration/test_sec015_binding.py`.
+- **SEC-016 (CERRADA por `020`, Media)**: era la **instrucción de pago no registrada en el core** antes
+  de autorizar (single-shot, estado efímero). `020` registra la reserva (valida fondos, sin hold) en
+  `preparar` y captura por `payment_id` en `confirmar`. Test `tests/integration/test_sec016_reserva.py`.
 
 ## Comandos
 

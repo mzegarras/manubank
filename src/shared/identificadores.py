@@ -39,3 +39,15 @@ def derivar_id_movimiento(
     """
     base = f"{normalizar_numero(numero)}|{fecha_hora.isoformat()}|{importe}|{glosa}"
     return "mov_" + hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def derivar_hash_beneficiario(valor: str | None) -> str:
+    """Hash unidireccional (SHA-256) del beneficiario **normalizado**, para el binding de autorización
+    ([020], research D2).
+
+    El authorization_details del step-up acredita este hash y el MCP lo compara contra el del intento
+    (INV-020-1), de modo que la aprobación queda ligada al beneficiario exacto SIN que el authorization
+    server (en el borde) reciba el número completo en claro (SEC-004). El enmascarado colisiona (mismos
+    últimos 4); el hash no. No es PII mostrable y es determinista (testeable).
+    """
+    return hashlib.sha256(normalizar_numero(valor).encode("utf-8")).hexdigest()

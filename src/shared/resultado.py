@@ -78,6 +78,8 @@ MENSAJES: dict[str, dict[str, str]] = {
         "pago_rechazado": "El cliente no autorizó el pago.",
         "pago_expirado": "La autorización del pago expiró; vuelve a prepararlo.",
         "datos_invalidos": "Los datos del pago no son válidos; revísalos y vuelve a intentarlo.",
+        "fondos_insuficientes": "La cuenta no tiene saldo suficiente para este pago.",
+        "pago_no_autorizado": "La autorización no coincide con el pago; no se ejecutó. Vuelve a prepararlo.",
         "no_pertenece": (
             "No se encontró ese producto o pago asociado al cliente; vuelve a consultar y reinténtalo."
         ),

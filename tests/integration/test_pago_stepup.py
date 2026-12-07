@@ -158,6 +158,43 @@ def test_e8_url_no_permitida_se_rechaza_en_el_mcp():
     assert client._core._pagos_ejecutados == 0
 
 
+def test_e4_rechazo_cierra_la_reserva():
+    # [020] US3: una autorización rechazada cierra la reserva (no queda registro capturable).
+    client = McpClientFake(core=_core_cli001())
+    jwt = emitir_jwt("cli-001")
+    pid = _preparar(client, jwt)["payment_id"]
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    client.autorizacion_pagos.rechazar(client.autorizacion_pagos.ultimo_device_code)
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert client._core._reservas[pid].estado == "cerrada"
+
+
+def test_e5_expiracion_cierra_la_reserva():
+    # [020] US3: expiración por TTL cierra la reserva.
+    client = McpClientFake(core=_core_cli001())
+    jwt = emitir_jwt("cli-001")
+    pid = _preparar(client, jwt)["payment_id"]
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    client.autorizacion_pagos.expirar(client.autorizacion_pagos.ultimo_device_code)
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert client._core._reservas[pid].estado == "cerrada"
+
+
+def test_e7_retirada_concurrente_falla_captura_sin_cargo():
+    # [020] research D3: sin hold, una retirada entre preparar y capturar deja la captura sin fondos.
+    client = McpClientFake(core=_core_cli001())
+    jwt = emitir_jwt("cli-001")
+    pid = _preparar(client, jwt)["payment_id"]  # reserva ok (saldo 1530.75 > 200)
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    client.autorizacion_pagos.aprobar(client.autorizacion_pagos.ultimo_device_code)
+    # Retirada concurrente: baja el saldo por debajo del importe antes de capturar.
+    client._core._datos["cli-001"][0].saldo_disponible = Decimal("10.00")
+    r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r["resultado"] == "fondos_insuficientes"
+    assert client._core._pagos_ejecutados == 0  # sin cargo
+    assert client._core._reservas[pid].estado == "cerrada"
+
+
 @pytest.mark.parametrize(
     "over",
     [

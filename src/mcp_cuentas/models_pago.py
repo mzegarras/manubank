@@ -51,6 +51,9 @@ class EstadoIntent(str, Enum):
     ejecutado = "ejecutado"  # pago aplicado en el core (folio fijado)
     rechazado = "rechazado"  # el AS rechazó la autorización
     expirado = "expirado"  # la autorización/intent expiró antes de aprobarse
+    no_autorizado = (
+        "no_autorizado"  # [020] el binding del token no coincide con el intento (SEC-015)
+    )
 
 
 class ResumenPago(BaseModel):

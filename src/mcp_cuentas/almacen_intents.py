@@ -50,6 +50,10 @@ class IntentPago:
     moneda: str
     concepto: str  # saneado
     creado_en: datetime
+    beneficiario_hash: str = ""  # [020] SHA-256 del beneficiario normalizado; binding, NO mostrable
+    reserva_ref: str | None = (
+        None  # [020] referencia de la reserva en el core (se fija al registrar)
+    )
     estado: EstadoIntent = EstadoIntent.pendiente
     device_code: str | None = None  # handle del Device Grant (uso interno); nunca a la salida
     token_transaccion: str | None = (
@@ -81,9 +85,16 @@ class AlmacenIntentsEnMemoria:
         moneda: str,
         concepto: str,
         ahora: datetime,
+        payment_id: str | None = None,
+        beneficiario_hash: str = "",
+        reserva_ref: str | None = None,
     ) -> IntentPago:
-        """Crea un intent pendiente y devuelve el objeto (su `payment_id` es la referencia opaca)."""
-        payment_id = self.generador_id()
+        """Crea un intent pendiente y devuelve el objeto (su `payment_id` es la referencia opaca).
+
+        [020] `payment_id` puede pasarse ya generado (para compartir la clave con la reserva del core);
+        si no, se genera aquí. `beneficiario_hash`/`reserva_ref` ligan el intent al binding y a la reserva.
+        """
+        payment_id = payment_id or self.generador_id()
         intent = IntentPago(
             payment_id=payment_id,
             terna=terna,
@@ -95,6 +106,8 @@ class AlmacenIntentsEnMemoria:
             moneda=moneda,
             concepto=concepto,
             creado_en=ahora,
+            beneficiario_hash=beneficiario_hash,
+            reserva_ref=reserva_ref,
         )
         self._intents[payment_id] = intent
         return intent
