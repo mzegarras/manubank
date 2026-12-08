@@ -882,18 +882,26 @@ una vez resuelta la cascada de audiencias por-cliente de Keycloak (dependiente d
 mcp-cuentas sin `MANUBANK_CORE_OBO`). El rechazo resource-server del core está cubierto por
 `tests/contract/test_core_resource_server.py` (aud ajena ⇒ 401, scope insuficiente ⇒ 403).
 
-## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed, login/consentimiento mínimo)
+## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed; **REDUCIDA por `025`**)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal)
+- **Estado**: Aceptada (temporal) — **reducida** por `025`
 - **Fecha de registro**: 2026-12-08
-- **Feature / módulo**: `024-pago-device-grant-real`
+- **Feature / módulo**: `024-pago-device-grant-real` (reducida en `025-federacion-keycloak-stepup`)
 - **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012: superficie de prueba sin endurecer).
 
-**Descripción**: El AS de step-up (`pago-stepup-as`, node-oidc-provider) que autoriza los pagos usa, en el
-demo, un **certificado TLS self-signed** para `auth.manubank.test`, un **usuario/consentimiento mínimo**
-local, un issuer servido en dev y claves (cookie/JWKS) efímeras o de prueba. El puerto (`9005`) se publica
-al host para que el navegador abra la URL de verificación.
+**Nota [025] — REDUCCIÓN**: la federación del login del AS a Keycloak **elimina el usuario/credencial
+local** del AS: la autenticación del autorizador ocurre ahora en Keycloak (SSO) y el MCP exige que el
+`sub` del autorizador coincida con el dueño del pago. **Residuos** que mantienen SEC-018 abierta: (a) el
+**TLS self-signed** del AS para `auth.manubank.test`; (b) el **secreto de prueba** del cliente `stepup-as`
+del realm (clase SEC-012). Remediación: cert de CA de confianza + secreto gestionado; cierre junto a
+SEC-006/SEC-012.
+
+**Descripción (original `024`)**: El AS de step-up (`pago-stepup-as`, node-oidc-provider) que autoriza los
+pagos usa, en el demo, un **certificado TLS self-signed** para `auth.manubank.test`, un
+**usuario/consentimiento mínimo** local (**eliminado en `025`**), un issuer servido en dev y claves
+(cookie/JWKS) efímeras o de prueba. El puerto (`9005`) se publica al host para que el navegador abra la URL
+de verificación.
 
 **Impacto**: El navegador avisa del certificado; el login no es un IdP real (no hay MFA, políticas de
 credencial, ni endurecimiento). Solo entorno de prueba. **No** debilita el binding verificado por el banco

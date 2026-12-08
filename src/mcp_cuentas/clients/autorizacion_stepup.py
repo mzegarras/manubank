@@ -187,6 +187,12 @@ class AutorizacionStepUpFake:
     # [020] authorization_details atestiguado por device_code: el token aprobado lo porta para que el
     # MCP reverifique el binding SIN red (SEC-015). Un test puede manipularlo para forzar no-coincidencia.
     _bindings: dict[str, dict] = field(default_factory=dict)
+    # [025] `sub` del autorizador por device_code (= identidad real; en la federación vendría de Keycloak).
+    # En el fake se captura del `jwt_usuario` que inicia (dueño). El MCP exige que coincida con el dueño.
+    _subs: dict[str, str] = field(default_factory=dict)
+    # [025] Si se fija, el token aprobado lleva ESTE `sub`: permite a las pruebas simular que autoriza una
+    # identidad DISTINTA al dueño del pago (INV-025-4).
+    sub_forzado: str | None = None
 
     def iniciar(
         self,
@@ -210,6 +216,18 @@ class AutorizacionStepUpFake:
             "creditorAccount": {"masked": beneficiario_masked},
             "creditorAccountHash": beneficiario_hash,
         }
+        # [025] Captura el `sub` del dueño (quien inicia) para emitirlo en el token aprobado, igual que
+        # haría la federación a Keycloak con la identidad real del autorizador.
+        try:
+            from jwt import PyJWTError
+
+            from src.shared.seguridad.verificacion import claims_de_token
+
+            sub = claims_de_token(jwt_usuario or "").get("sub")
+        except PyJWTError:
+            sub = None
+        if sub:
+            self._subs[device_code] = str(sub)
         return AutorizacionIniciada(
             url=f"{self.url_base}?user_code={device_code}", device_code=device_code
         )
@@ -222,11 +240,13 @@ class AutorizacionStepUpFake:
             import jwt as _jwt
 
             detalle = self._bindings.get(device_code, {})
-            token = _jwt.encode(
-                {"authorization_details": [detalle] if detalle else []},
-                "fake-stepup",
-                algorithm="HS256",
-            )
+            payload: dict = {"authorization_details": [detalle] if detalle else []}
+            # [025] El token porta el `sub` del autorizador (identidad real). `sub_forzado` permite simular
+            # que autoriza otra identidad (prueba negativa de INV-025-4).
+            sub = self.sub_forzado or self._subs.get(device_code)
+            if sub:
+                payload["sub"] = sub
+            token = _jwt.encode(payload, "fake-stepup", algorithm="HS256")
             return ResultadoAutorizacion(estado=estado, token_transaccion=token)
         return ResultadoAutorizacion(estado=estado)
 

@@ -422,6 +422,17 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   saliente). Cierra la parte **Device-Grant+RAR** de **SEC-013** (la OBO-preview sigue abierta); abre
   **SEC-018** (AS del demo sin endurecer: TLS self-signed + login mínimo). Alcance solo `mcp-cuentas`. El AS
   fake se conserva para pruebas offline. **Scaffold del AS no validado en vivo** (ver `pago-stepup-as/README`). `[024]`
+- **Federación del login del AS de step-up a Keycloak (SSO)** `[025]`: el AS `pago-stepup-as` deja de tener
+  usuario local y **federa la autenticación a Keycloak** (RP OIDC authorization-code, `pago-stepup-as/federacion.js`
+  con `openid-client`): el usuario autoriza el pago con su **identidad real** (SSO). **Match de identidad en
+  el MCP** (`confirmar_pago.identidad_autorizador_coincide`): el `sub` del token de step-up DEBE == `sub` del
+  dueño del pago (`contexto.sub`); si no ⇒ `pago_no_autorizado`, sin capturar (fail-closed, INV-025-4, refuerza
+  Principio IV/VIII). `binding.py` (qué se paga) **no** cambia; esto verifica **quién** paga. El **AS fake**
+  emite ahora `sub` (de `jwt_usuario`) + resorte `sub_forzado` para pruebas. Nuevo cliente **`stepup-as`** en el
+  realm (confidential, `standardFlowEnabled`, redirect del AS; secreto de prueba, clase SEC-012). **El `iss`
+  central (`http://keycloak:8080/realms/manubank`) NO cambia** (clave: lo validan MCP/core/vault/gateway);
+  split front/backchannel (navegador→`localhost:8081`, canje→`keycloak:8080`, research D3). **Reduce SEC-018**
+  (sin login local; residuos TLS self-signed + secreto de prueba). Scaffold de federación **no validado en vivo**. `[025]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

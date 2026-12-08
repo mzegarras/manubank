@@ -349,7 +349,14 @@ services:
       MANUBANK_STEPUP_ISSUER: ${MANUBANK_STEPUP_ISSUER:-https://auth.manubank.test:9005}
       MANUBANK_STEPUP_CLIENT_ID: mcp-cuentas
       MANUBANK_STEPUP_PORT: "9005"
-      MANUBANK_STEPUP_DEMO_PASS: ${MANUBANK_STEPUP_DEMO_PASS:-demo}
+      # [025] Federación a Keycloak (SSO): el AS delega el login (RP OIDC). Backchannel interno
+      # (keycloak:8080 = iss central, sin cambios) + frontchannel browser-reachable (localhost:8081) para
+      # el redirect del navegador (research D3). Cliente `stepup-as` del realm.
+      MANUBANK_STEPUP_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_STEPUP_OIDC_BROWSER_BASE: ${MANUBANK_STEPUP_OIDC_BROWSER_BASE:-http://localhost:8081/realms/manubank}
+      MANUBANK_STEPUP_OIDC_CLIENT_ID: stepup-as
+      MANUBANK_STEPUP_OIDC_CLIENT_SECRET: ${MANUBANK_STEPUP_OIDC_SECRET:-secreto-stepup-as-prueba}
+      MANUBANK_STEPUP_OIDC_REDIRECT_URI: https://auth.manubank.test:9005/federacion/callback
     ports:
       # Publicado al host SOLO para que el navegador del cliente abra la URL de verificación (SEC-018).
       - "9005:9005"
