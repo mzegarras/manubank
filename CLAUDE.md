@@ -399,6 +399,15 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   **expiración perezosa** por **TTL propio del core** (`MANUBANK_CORE_RESERVA_TTL_SEGUNDOS`, al capturar, sin
   barrido). La BD SQLite es **durable** (volumen) y se **siembra solo si está vacía**. `auditoria.Resultado`
   suma `reserva_registrada` (aditivo). `[021]`
+- **Core real por defecto del producto** `[023]`: el valor por defecto de `MANUBANK_CORE_FAKE` es **`false`**
+  (antes `true`) y `MANUBANK_CORE_CUENTAS_URL` por defecto apunta a `:9004` (puerto real del core). El MCP de
+  cuentas usa el **core real** en cualquier ejecución sin configuración extra; `CoreCuentasFake` queda
+  **confinado a pruebas** (opt-in explícito `MANUBANK_CORE_FAKE=true`; las pruebas lo **inyectan** directo,
+  no dependen del default). No hay **fallback a fake**: `_construir_core()` es binario (fake XOR http) y un
+  fallo del core ⇒ `error_origen` (fail-closed, sin datos demo). Invariante verificado en
+  `tests/unit/test_config.py` + `test_core_drop_in.py` (MCP↔core real por HTTP). No toca handlers, schemas
+  de tools, system prompt ni `gateway/agentgateway/config.yaml`. **SEC-017** sigue aceptada (tramo MCP→core
+  relajado, el core verifica el JWT por firma); alcance solo `mcp-cuentas`. `[023]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

@@ -77,7 +77,11 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   `gateway-manubank` y se **piden en el canje OBO** del target `mcp-cuentas` (antes el token delegado no
   los llevaba y todo pago caía en `no_autenticado`). Verificado en vivo: una transferencia produce
   `preparar_pago → pago_preparado` (reserva en el core) y el agente pide confirmación explícita antes de
-  capturar.
+  capturar. Además se **endureció el comportamiento de sesión**: el modelo **ya no juzga** si hay una
+  sesión activa (reformulación del system prompt) — el "inicia sesión" lo dispara **solo** un
+  `no_autenticado` de herramienta, no una corazonada del LLM (el JWT es invisible al modelo, Principio
+  IV; quien valida la identidad es la frontera/MCP). Esto elimina un falso "inicia sesión" intermitente
+  que aparecía según el fraseo de la consulta.
 
 El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
 (frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
@@ -197,9 +201,15 @@ cp .env.example .env
 # edita .env y pon ANTHROPIC_API_KEY=sk-ant-...
 ```
 
-`.env` está en `.gitignore`. Corre con `MANUBANK_CORE_FAKE=true` (core en memoria con clientes de
-prueba: `cli-001` tiene cuentas y tarjetas —una con compras por internet habilitadas y en el
-extranjero deshabilitadas, otra con un flag no informado—; `cli-002` no tiene ninguna).
+`.env` está en `.gitignore`. **`[023]` Por defecto el MCP de cuentas usa el CORE REAL**
+(`MANUBANK_CORE_FAKE=false` es el default; apunta a `:9004`): en ejecución nunca se sirven datos fake y,
+si el core no responde, la consulta devuelve `error_origen` (sin fallback a datos de demostración). El
+**core en memoria** (`CoreCuentasFake`, con clientes de prueba: `cli-001` tiene cuentas y tarjetas —una
+con compras por internet habilitadas y en el extranjero deshabilitadas, otra con un flag no informado—;
+`cli-002` no tiene ninguna) queda **confinado a pruebas** y requiere opt-in explícito
+`MANUBANK_CORE_FAKE=true` (útil para depurar un MCP en local sin levantar el core). Las pruebas lo
+**inyectan** directamente, así que corren sin red con `.venv/bin/python -m pytest -q`. El MCP de
+**tarjetas/reclamos** sigue con su core en memoria (`MANUBANK_CORE_FAKE=true` en el compose).
 
 **Identidad (`[017]`)**: el JWT de usuario lo **emite y firma Keycloak** (authorization server) y la
 frontera lo **verifica** (firma RS256 + `exp`/`iss`/`aud` contra el JWKS del realm). El agente **no**
@@ -285,6 +295,25 @@ tú> salir
 
 Para parar y limpiar: `docker compose down -v`.
 
+### Solución de problemas
+
+- **El agente responde "inicia sesión" o `no_autenticado`.** Casi siempre es el **JWT caducado**: el
+  token de usuario dura **15 min** (`accessTokenLifespan: 900` del realm). Si lo minaste hace rato
+  —sobre todo en una sesión larga del REPL—, re-mínalo y reintenta:
+  ```bash
+  export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-001 --conv conv-demo-1)"
+  ```
+  Para descartar expiración puedes inspeccionar el `exp` del token:
+  ```bash
+  .venv/bin/python -c "import jwt,os,time;c=jwt.decode(os.environ['MANUBANK_DEMO_JWT'],options={'verify_signature':False});print('segs_para_exp', c['exp']-int(time.time()))"
+  ```
+  (un valor negativo ⇒ ya expiró). El JWT es **invisible al modelo** (Principio IV): quien lo verifica
+  es la frontera/MCP, por eso el `no_autenticado` viaja como resultado de herramienta, no como juicio
+  del LLM (`[022]`).
+- **El REPL (`-i`) sale solo o da `the input device is not a TTY`.** El modo interactivo necesita una
+  **terminal real**: usa `-it` y córrelo en una terminal nativa (no en un panel de ejecución del IDE
+  ni por una tubería).
+
 ### Validar la frontera sin Claude (opcional)
 
 Comprueba el aislamiento y la credencial **sin** gastar API de Claude, usando el cliente real del
@@ -326,7 +355,9 @@ del gateway; `[014]` añade reintentos y reconexión ante microcortes).
 # Terminal 1 — un MCP por HTTP (escucha en :8000/mcp); el de cuentas o el de tarjetas.
 #   [017] Sin Keycloak, activa la ruta de prueba (MANUBANK_AUTH_FAKE=true); si no, el MCP no arranca
 #   (fail-closed). En esa ruta el JWT no se verifica (solo depuración local).
-MANUBANK_AUTH_FAKE=true MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
+#   [023] Para depurar SIN levantar el core real, usa el doble en memoria con MANUBANK_CORE_FAKE=true
+#   (por defecto el MCP de cuentas va al core real en :9004; sin él, las consultas darían error_origen).
+MANUBANK_AUTH_FAKE=true MANUBANK_CORE_FAKE=true MANUBANK_MCP_TRANSPORT=streamable-http .venv/bin/python -m src.mcp_cuentas.server
 #   (o: .venv/bin/python -m src.mcp_tarjetas.server  |  .venv/bin/python -m src.mcp_reclamos.server)
 # Terminal 2 — agente apuntando directo al MCP (el MCP no exige credencial; la frontera se omite).
 #   [017] En AUTH_FAKE basta un JWT HS256 de prueba; pásalo por MANUBANK_DEMO_JWT (el agente no lo autofirma):

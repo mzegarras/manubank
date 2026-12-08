@@ -62,3 +62,18 @@ def test_inv_m5_auditoria_en_error_sin_pii(core_demo: CoreCuentasFake, caplog):
     assert datos["resultado"] == "error_origen"
     assert datos["num_items"] == 0
     assert datos["sub_ref"].startswith("sub_")
+
+
+def test_inv_023_3_fail_closed_sin_fallback_a_datos_demo(core_demo: CoreCuentasFake):
+    """[023] INV-023-3: ante un fallo del core, la tool devuelve `error_origen` y NO cae a datos
+    de demostración (sin fallback a fake). El doble `core_demo` tiene una cuenta ('*** 1234'); el
+    core caído no debe hacer que ese dato —ni ningún otro— aparezca en la respuesta.
+    """
+
+    class CoreCaido:
+        def cuentas_del_usuario(self, **_):
+            raise CoreNoDisponible("boom")
+
+    r = _consultar(CoreCaido(), "cli-001")
+    assert r.resultado == "error_origen"
+    assert r.cuentas == []

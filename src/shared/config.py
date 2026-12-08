@@ -49,7 +49,9 @@ class Config:
     # [017] Ruta de prueba explícita: desactiva verificación/middleware y el guardia fail-closed.
     # SEGURO POR DEFECTO (false): fuera de prueba, sin OIDC configurado, el servicio NO arranca (D3).
     auth_fake: bool
-    # Modo de datos de prueba: usa un core en memoria en vez de HTTP real.
+    # Modo de datos del MCP de cuentas. [023] Por defecto `false` ⇒ core real por HTTP; el doble en
+    # memoria (`CoreCuentasFake`) queda confinado a pruebas y requiere opt-in explícito
+    # `MANUBANK_CORE_FAKE=true`. No hay fallback a fake: fallo del core ⇒ `error_origen`.
     core_fake: bool
     # Servicio de tokenización ([008], servicio interno; NUNCA en el Gateway, Principio X).
     tokenizacion_url: str
@@ -125,7 +127,7 @@ def cargar_config() -> Config:
         in ("1", "true", "yes"),
         # El agente apunta al gateway (no al MCP directamente): http://agentgateway:3000/mcp.
         mcp_gateway_url=os.getenv("MANUBANK_MCP_GATEWAY_URL", "http://localhost:3000/mcp"),
-        core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9000"),
+        core_cuentas_url=os.getenv("MANUBANK_CORE_CUENTAS_URL", "http://localhost:9004"),
         core_tarjetas_url=os.getenv("MANUBANK_CORE_TARJETAS_URL", "http://localhost:9001"),
         core_reclamos_url=os.getenv("MANUBANK_CORE_RECLAMOS_URL", "http://localhost:9003"),
         reclamo_token_ttl_segundos=int(os.getenv("MANUBANK_RECLAMO_TOKEN_TTL_SEGUNDOS", "600")),
@@ -143,7 +145,7 @@ def cargar_config() -> Config:
         oidc_client_secret=(os.getenv("MANUBANK_OIDC_CLIENT_SECRET") or None),
         oidc_token_exchange_url=(os.getenv("MANUBANK_OIDC_TOKEN_EXCHANGE_URL") or None),
         auth_fake=os.getenv("MANUBANK_AUTH_FAKE", "false").lower() in ("1", "true", "yes"),
-        core_fake=os.getenv("MANUBANK_CORE_FAKE", "true").lower() in ("1", "true", "yes"),
+        core_fake=os.getenv("MANUBANK_CORE_FAKE", "false").lower() in ("1", "true", "yes"),
         # [008] El MCP tokeniza el número contra el vault interno (no vía Gateway).
         tokenizacion_url=os.getenv("MANUBANK_TOKENIZACION_URL", "http://localhost:9002"),
         tokenizacion_fake=os.getenv("MANUBANK_TOKENIZACION_FAKE", "true").lower()
