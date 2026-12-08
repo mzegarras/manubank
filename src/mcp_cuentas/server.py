@@ -104,7 +104,7 @@ _almacen_pagos = AlmacenIntentsEnMemoria(ttl_segundos=_config.pago_intent_ttl_se
 _autorizacion = (
     AutorizacionStepUpHttp(
         _config.pago_as_url,
-        client_id=_config.pago_as_client_id,  # [026] cliente device de Keycloak (stepup-device)
+        client_id=_config.oidc_client_id,
         verify_tls=_config.pago_as_verify_tls,
     )
     if _config.pago_as_url

@@ -289,27 +289,15 @@
       ]
     },
     {
-      "clientId": "stepup-device",
+      "clientId": "stepup-as",
       "enabled": true,
-      "publicClient": true,
+      "publicClient": false,
       "serviceAccountsEnabled": false,
-      "standardFlowEnabled": false,
+      "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
-      "attributes": {
-        "oauth2.device.authorization.grant.enabled": "true"
-      },
-      "protocolMappers": [
-        {
-          "name": "payment-authorization-details",
-          "protocol": "openid-connect",
-          "protocolMapper": "payment-authorization-details",
-          "config": {
-            "claim.name": "authorization_details",
-            "access.token.claim": "true",
-            "id.token.claim": "false"
-          }
-        }
-      ]
+      "secret": "secreto-stepup-as-prueba",
+      "redirectUris": ["https://auth.manubank.test:9005/federacion/callback"],
+      "webOrigins": ["+"]
     },
     {
       "clientId": "mcp-cuentas",

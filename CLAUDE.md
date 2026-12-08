@@ -433,22 +433,6 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   central (`http://keycloak:8080/realms/manubank`) NO cambia** (clave: lo validan MCP/core/vault/gateway);
   split front/backchannel (navegador→`localhost:8081`, canje→`keycloak:8080`, research D3). **Reduce SEC-018**
   (sin login local; residuos TLS self-signed + secreto de prueba). Scaffold de federación **no validado en vivo**. `[025]`
-- **Step-up con RAR nativo en Keycloak + retiro del AS node** `[026]`: **supersede `[024]`/`[025]`** — se
-  **elimina por completo** el AS node `pago-stepup-as` (servicio, código, `federacion.js`, cliente de realm
-  `stepup-as`) y **Keycloak pasa a ser el único AS** del step-up. Como Keycloak **no soporta RAR en el device
-  grant de serie** (el device endpoint descarta `authorization_details`), se añade una **extensión Java**
-  (`keycloak-rar-extension/`: `PaymentAuthorizationDetailsMapper` que emite el claim + `DeviceRarCapture`, la
-  pieza de **riesgo** que debe capturar el param que Keycloak descarta) horneada en una **imagen custom**
-  (`keycloak/docker/Dockerfile`, `kc.sh build`). El token lleva `authorization_details` que el MCP
-  **reverifica** (binding, SEC-015 **intacta**) + el match de identidad de `[025]` se conserva en
-  `confirmar_pago`. **Se reutilizan sin cambios de lógica** `binding.py` y `AutorizacionStepUpHttp`; solo
-  cambia a qué AS apunta (`MANUBANK_PAGO_AS_URL`→Keycloak) y el `client_id` (`MANUBANK_PAGO_AS_CLIENT_ID`=
-  cliente device público `stepup-device`). El **`iss` central (`keycloak:8080`) no cambia**. **Cierra SEC-018**
-  (se va el node) y la parte **Device-Grant+RAR de SEC-013** (solución real, sin preview); la OBO-preview
-  sigue. **Riesgo**: la extensión Java **no se compila/valida** en este entorno (device-grant+RAR no soportado
-  por Keycloak) → **scaffold**, build+verificación **en vivo** (quickstart B.2 = punto de verdad); la
-  alineación hostname-frontend HTTPS de Keycloak vs. allowlist (Option A del clarify) es otra iteración viva.
-  Lo verificable offline (binding+identidad) ya lo cubren los tests de `020`/`024`/`025` (el fake no cambia). `[026]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
