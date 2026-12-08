@@ -1,7 +1,0 @@
-node_modules/
-*.log
-.env*
-# Certificados self-signed generados localmente (SEC-018); no versionar material TLS.
-tls/*.pem
-tls/*.key
-tls/*.crt

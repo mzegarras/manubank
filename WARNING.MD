@@ -787,6 +787,13 @@ para esta pieza. Keycloak sigue usándose para identidad/OBO, así que la **otra
 delegación OBO con `act`/parameterized-scopes de `[018]`) **permanece ABIERTA**. Esta feature **no** la
 cierra; registra en su lugar **SEC-018** (el AS de step-up del demo no está endurecido).
 
+**Nota aditiva [026] — `026-stepup-keycloak-rar`**: la parte **Device-Grant+RAR** se reorienta a **Keycloak
+como único AS** con una **extensión Java propia** (protocol mapper + captura del `authorization_details` en
+el device grant) empaquetada en una **imagen custom** — **sin** depender de features preview para esta pieza.
+En diseño cierra la parte Device-Grant+RAR de SEC-013; la **OBO-preview** sigue abierta. **Riesgo registrado**:
+Keycloak **no soporta RAR en device grant de serie**, así que la extensión es un **scaffold no validado**
+(integración viva diferida); su viabilidad real se confirma al compilar la imagen y probar en vivo.
+
 ---
 
 ## Nota [014] — Revisión de la feature de cliente singleton/resiliencia (sin brecha nueva)
@@ -882,13 +889,19 @@ una vez resuelta la cascada de audiencias por-cliente de Keycloak (dependiente d
 mcp-cuentas sin `MANUBANK_CORE_OBO`). El rechazo resource-server del core está cubierto por
 `tests/contract/test_core_resource_server.py` (aud ajena ⇒ 401, scope insuficiente ⇒ 403).
 
-## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed; **REDUCIDA por `025`**)
+## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed; **CERRADA por `026`**)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal) — **reducida** por `025`
+- **Estado**: **CERRADA** por `026` (se **elimina** el AS node `pago-stepup-as`)
 - **Fecha de registro**: 2026-12-08
-- **Feature / módulo**: `024-pago-device-grant-real` (reducida en `025-federacion-keycloak-stepup`)
+- **Feature / módulo**: `024-pago-device-grant-real` (reducida en `025`, **cerrada en `026-stepup-keycloak-rar`**)
 - **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012: superficie de prueba sin endurecer).
+
+**Nota [026] — CIERRE**: `026` retira por completo el AS basado en node-oidc-provider (`pago-stepup-as`):
+desaparecen su TLS self-signed, su usuario/login local y su cliente de realm. El step-up lo hace ahora
+**Keycloak** (único AS, Device Grant + RAR vía extensión Java). SEC-018 queda **cerrada**. (El residuo
+genérico de "Keycloak de prueba sin endurecer" —consola/secretos/TLS self-signed si se le añade— es la clase
+**SEC-006/SEC-012** ya registrada, no SEC-018.)
 
 **Nota [025] — REDUCCIÓN**: la federación del login del AS a Keycloak **elimina el usuario/credencial
 local** del AS: la autenticación del autorizador ocurre ahora en Keycloak (SSO) y el MCP exige que el
