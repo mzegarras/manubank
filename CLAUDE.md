@@ -408,6 +408,20 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `tests/unit/test_config.py` + `test_core_drop_in.py` (MCP↔core real por HTTP). No toca handlers, schemas
   de tools, system prompt ni `gateway/agentgateway/config.yaml`. **SEC-017** sigue aceptada (tramo MCP→core
   relajado, el core verifica el JWT por firma); alcance solo `mcp-cuentas`. `[023]`
+- **AS de step-up de pago real (Device Grant + RAR)** `[024]`: la autorización fuerte del pago deja de usar
+  el AS **fake** y corre contra un **authorization server dedicado del borde** `pago-stepup-as/` (Node +
+  **node-oidc-provider**) que soporta **Device Authorization Grant (RFC 8628) + Rich Authorization Requests
+  (RFC 9396)** nativos (Keycloak **no** soporta RAR nativo). Emite un access token **JWT** con
+  `authorization_details` (`payment_initiation`) que el MCP **reverifica** (binding, `[020]`/SEC-015). Se
+  **reutilizan sin cambios** `binding.py` y `AutorizacionStepUpHttp`: el AS imita las **rutas estilo
+  Keycloak** (`/protocol/openid-connect/auth/device`, `/token`) y activar el AS real = `MANUBANK_PAGO_AS_URL`
+  (el `server.py` del MCP ya elige `AutorizacionStepUpHttp`). La URL de verificación es
+  `https://auth.manubank.test:9005` (**la misma** que ve el navegador y que sondea el MCP vía alias de red;
+  el validador del cliente es **https-only + allowlist**, por eso TLS). **Keycloak intacto** (identidad/OBO).
+  Servicio de **borde** con puerto de host, **NO** target del gateway; el MCP sigue sin puerto (polling
+  saliente). Cierra la parte **Device-Grant+RAR** de **SEC-013** (la OBO-preview sigue abierta); abre
+  **SEC-018** (AS del demo sin endurecer: TLS self-signed + login mínimo). Alcance solo `mcp-cuentas`. El AS
+  fake se conserva para pruebas offline. **Scaffold del AS no validado en vivo** (ver `pago-stepup-as/README`). `[024]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

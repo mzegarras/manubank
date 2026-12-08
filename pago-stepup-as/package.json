@@ -1,0 +1,14 @@
+{
+  "name": "manubank-pago-stepup-as",
+  "version": "0.1.0",
+  "private": true,
+  "description": "[024] AS de step-up de pago de ManuBank: Device Authorization Grant (RFC 8628) + Rich Authorization Requests (RFC 9396). Emite un access token JWT con authorization_details (payment_initiation) que el MCP reverifica (binding, SEC-015/[020]). NO reemplaza a Keycloak.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "oidc-provider": "^8.5.1"
+  }
+}
