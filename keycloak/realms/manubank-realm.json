@@ -289,17 +289,6 @@
       ]
     },
     {
-      "clientId": "stepup-as",
-      "enabled": true,
-      "publicClient": false,
-      "serviceAccountsEnabled": false,
-      "standardFlowEnabled": true,
-      "directAccessGrantsEnabled": false,
-      "secret": "secreto-stepup-as-prueba",
-      "redirectUris": ["https://auth.manubank.test:9005/federacion/callback"],
-      "webOrigins": ["+"]
-    },
-    {
       "clientId": "mcp-cuentas",
       "enabled": true,
       "publicClient": false,

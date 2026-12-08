@@ -339,41 +339,25 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   de `013` elevado: `preparar_pago` valida pertenencia del **origen por `id_ref`** (vault `[009]`), crea
   un **`IntentPago`** (ligado a la terna, TTL; `almacen_intents.py`, estado interno del MCP, reloj/
   fábrica inyectables) y devuelve `payment_id` + resumen **enmascarado**; el `payment_id` es el **gate**
-  (sin autorización aprobada el core no se toca) y la **clave de idempotencia** (`payment_id→folio`,
-  replay ⇒ mismo folio). La **autorización fuerte** es un **Device Authorization Grant (RFC 8628)** con
-  binding monto+beneficiario por **RAR (RFC 9396)** contra **Keycloak expuesto**; el MCP se entera por
-  **polling saliente** (`clients/autorizacion_stepup.py`: Protocol + Http + Fake) → **sin callback
-  entrante**, `mcp_cuentas` sigue **sin puerto de host** (Principio X intacto). Estados aditivos
-  (`pago_preparado|requiere_autorizacion|pago_pendiente|pago_realizado|pago_rechazado|pago_expirado|
-  datos_invalidos`); `auditoria.Resultado` y `resultado.MENSAJES["pagos"]` se amplían de forma aditiva
-  (`referencia`=folio, `capacidad`=scope; nunca URL/importe/beneficiario). Scopes OBO `[018]`
-  `cuentas:pagos:{preparar,confirmar}`. **SEC-004 [019]**: beneficiario **enmascarado** (`models_pago.py`)
-  + concepto **saneado** (`[016]`); el número de origen nunca sale. `[019]`
-- **La "carga de URL" NO usa elicitation MCP** `[019]`: agentgateway v1.7.0 no soporta/gobierna
-  peticiones servidor→cliente y corre `stateless` → la URL viaja como **resultado de tool**
-  (`requiere_autorizacion`, datos `{url,dominio,mensaje,payment_id}`) por el canal cliente→servidor. La
-  intercepta el **cliente** (`src/agent/autorizacion/interaccion_stepup.py`: valida HTTPS+allowlist
-  `shared/seguridad/url_allowlist.py`, pide `[s/N]`, abre navegador +QR remoto con `qrcode` **opcional**
-  degradable, hace *polling* de `confirmar_pago` hasta terminal), **nunca el LLM** (la URL no entra al
-  contexto del modelo). Único wrapper del agente que **no es routing puro** (`tools/confirmar_pago.py`
-  compone `construir_tool_mcp` con la interacción); el resto sigue siendo routing. `[019]`
-- **Autorización vinculada a la instancia + reserva/captura en el core (pago)** `[020]`: endurece el
-  step-up de `019` para que **el banco sea la única fuente de verdad** de la instrucción. (1) **Binding
-  verificado a la vuelta**: el `authorization_details` (RAR) del step-up lleva `paymentId` + importe +
-  **hash del beneficiario** (`shared/identificadores.derivar_hash_beneficiario`, SHA-256 normalizado; el
-  AS del borde no recibe el número en claro, SEC-004); el MCP lo **decodifica offline**
-  (`src/mcp_cuentas/binding.py` sobre `shared/seguridad/verificacion.claims_de_token`) y **exige
-  igualdad antes de ejecutar**, fail-closed. El token del AS es material de **verificación, nunca la
-  instrucción** de ejecución. **Cierra SEC-015**. (2) **Patrón registro/captura/cancelación en el core**
-  (authorize/capture): `CoreCuentasClient` gana `registrar`/`capturar`/`cancelar` (fake + http);
-  `preparar_pago` **registra** la reserva validando fondos **sin hold** (decisión de `020`: solo validar
-  saldo) y `confirmar_pago` **captura por solo `payment_id`** (el core ejecuta con la instrucción
-  guardada; no se reenvía importe/beneficiario). Idempotencia por `payment_id` extremo a extremo;
-  reservas no capturadas (rechazo/expiración/binding no coincidente/TTL) se **cierran**. **Cierra
-  SEC-016**. (3) **Invariante de consenso** antes de capturar: `IntentPago` ≡ reserva (core) ≡
-  `authorization_details` (token). Estados aditivos: `fondos_insuficientes`, `pago_no_autorizado`
-  (binding no coincide, ≠ `pago_rechazado`). No toca `gateway/agentgateway/config.yaml`; Principio X/IV
-  intactos (verificación offline, sin puerto nuevo). `[020]`
+  (sin un `payment_id` de un preparar válido el core no se captura) y la **clave de idempotencia**
+  (`payment_id→folio`, replay ⇒ mismo folio). `confirmar_pago` **captura directo** por `payment_id` (el
+  core ejecuta con la instrucción reservada); `mcp_cuentas` sigue **sin puerto de host** (Principio X
+  intacto). **La autorización fuerte out-of-band (Device Grant) fue RETIRADA por `[029]`** — ver ese bullet.
+  Estados (tras `[029]`): `pago_preparado|pago_realizado|pago_expirado|fondos_insuficientes|datos_invalidos`;
+  `auditoria.Resultado` y `resultado.MENSAJES["pagos"]` se amplían de forma aditiva (`referencia`=folio,
+  `capacidad`=scope; nunca importe/beneficiario). Scopes OBO `[018]` `cuentas:pagos:{preparar,confirmar}`.
+  **SEC-004 [019]**: beneficiario **enmascarado** (`models_pago.py`) + concepto **saneado** (`[016]`); el
+  número de origen nunca sale. `[019]`
+- **Reserva/captura en el core (pago)** `[020]`: hace que **el banco sea la única fuente de verdad** de la
+  instrucción. **Patrón registro/captura/cancelación** (authorize/capture): `CoreCuentasClient` gana
+  `registrar`/`capturar`/`cancelar` (fake + http); `preparar_pago` **registra** la reserva validando fondos
+  **sin hold** (solo validar saldo) y `confirmar_pago` **captura por solo `payment_id`** (el core ejecuta con
+  la instrucción guardada; no se reenvía importe/beneficiario). Idempotencia por `payment_id` extremo a
+  extremo; reservas no capturadas (expiración/TTL) se **cierran**. **Cierra SEC-016** (sigue cerrada tras
+  `[029]`). No toca `gateway/agentgateway/config.yaml`; Principio X/IV intactos (sin puerto nuevo).
+  **Nota `[029]`**: la otra mitad de `020` —el **binding verificado a la vuelta** del step-up (`binding.py`,
+  `derivar_hash_beneficiario`, SEC-015) y el estado `pago_no_autorizado`— se **retiró** junto con el step-up;
+  la reserva/captura descrita aquí **se conserva**. `[020]`
 - **`src/core_cuentas/` — el core bancario como microservicio real** `[021]`: hasta ahora el "core" solo
   existía como cliente del MCP (`CoreCuentasFake` en memoria + `CoreCuentasHttp` apuntando a la nada). `[021]`
   lo materializa como **microservicio interno FastAPI + SQLite durable**, **espejo estructural de
@@ -408,31 +392,21 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `tests/unit/test_config.py` + `test_core_drop_in.py` (MCP↔core real por HTTP). No toca handlers, schemas
   de tools, system prompt ni `gateway/agentgateway/config.yaml`. **SEC-017** sigue aceptada (tramo MCP→core
   relajado, el core verifica el JWT por firma); alcance solo `mcp-cuentas`. `[023]`
-- **AS de step-up de pago real (Device Grant + RAR)** `[024]`: la autorización fuerte del pago deja de usar
-  el AS **fake** y corre contra un **authorization server dedicado del borde** `pago-stepup-as/` (Node +
-  **node-oidc-provider**) que soporta **Device Authorization Grant (RFC 8628) + Rich Authorization Requests
-  (RFC 9396)** nativos (Keycloak **no** soporta RAR nativo). Emite un access token **JWT** con
-  `authorization_details` (`payment_initiation`) que el MCP **reverifica** (binding, `[020]`/SEC-015). Se
-  **reutilizan sin cambios** `binding.py` y `AutorizacionStepUpHttp`: el AS imita las **rutas estilo
-  Keycloak** (`/protocol/openid-connect/auth/device`, `/token`) y activar el AS real = `MANUBANK_PAGO_AS_URL`
-  (el `server.py` del MCP ya elige `AutorizacionStepUpHttp`). La URL de verificación es
-  `https://auth.manubank.test:9005` (**la misma** que ve el navegador y que sondea el MCP vía alias de red;
-  el validador del cliente es **https-only + allowlist**, por eso TLS). **Keycloak intacto** (identidad/OBO).
-  Servicio de **borde** con puerto de host, **NO** target del gateway; el MCP sigue sin puerto (polling
-  saliente). Cierra la parte **Device-Grant+RAR** de **SEC-013** (la OBO-preview sigue abierta); abre
-  **SEC-018** (AS del demo sin endurecer: TLS self-signed + login mínimo). Alcance solo `mcp-cuentas`. El AS
-  fake se conserva para pruebas offline. **Scaffold del AS no validado en vivo** (ver `pago-stepup-as/README`). `[024]`
-- **Federación del login del AS de step-up a Keycloak (SSO)** `[025]`: el AS `pago-stepup-as` deja de tener
-  usuario local y **federa la autenticación a Keycloak** (RP OIDC authorization-code, `pago-stepup-as/federacion.js`
-  con `openid-client`): el usuario autoriza el pago con su **identidad real** (SSO). **Match de identidad en
-  el MCP** (`confirmar_pago.identidad_autorizador_coincide`): el `sub` del token de step-up DEBE == `sub` del
-  dueño del pago (`contexto.sub`); si no ⇒ `pago_no_autorizado`, sin capturar (fail-closed, INV-025-4, refuerza
-  Principio IV/VIII). `binding.py` (qué se paga) **no** cambia; esto verifica **quién** paga. El **AS fake**
-  emite ahora `sub` (de `jwt_usuario`) + resorte `sub_forzado` para pruebas. Nuevo cliente **`stepup-as`** en el
-  realm (confidential, `standardFlowEnabled`, redirect del AS; secreto de prueba, clase SEC-012). **El `iss`
-  central (`http://keycloak:8080/realms/manubank`) NO cambia** (clave: lo validan MCP/core/vault/gateway);
-  split front/backchannel (navegador→`localhost:8081`, canje→`keycloak:8080`, research D3). **Reduce SEC-018**
-  (sin login local; residuos TLS self-signed + secreto de prueba). Scaffold de federación **no validado en vivo**. `[025]`
+- **Step-up de pago (Device Grant + node-oidc-provider) RETIRADO por completo** `[029]`: las features `024`
+  (AS de step-up real del borde) y `025` (federación de su login a Keycloak) quedan **retiradas** — el
+  Device Authorization Grant, el authorization server `pago-stepup-as` (node-oidc-provider), el cliente
+  `AutorizacionStepUpHttp/Fake`, `binding.py`, la interacción de enlace del agente, el cliente `stepup-as`
+  del realm y las variables `MANUBANK_PAGO_AS_*`/`STEPUP_OIDC` **ya no existen** (cero referencia en código/
+  config). El camino nunca cerró en vivo y era frágil. El pago **sigue funcionando** con el patrón de dos
+  pasos (Principio VIII): `preparar_pago` muestra el detalle enmascarado + emite `payment_id` (gate +
+  idempotencia) y `confirmar_pago` **captura directo** por `payment_id` validando pertenencia + fondos en el
+  core (reserva/captura de `020`/`021` **conservada**), idempotente. `confirmar_pago` del agente vuelve a ser
+  **routing puro** (ya no intercepta URL). Estados retirados del contrato: `requiere_autorizacion`,
+  `pago_pendiente`, `pago_rechazado`, `pago_no_autorizado`. **Regresión de seguridad documentada**: el pago
+  pierde la autorización fuerte out-of-band → **SEC-019** (nueva, Alta); **SEC-015 regresada** (binding),
+  **SEC-018 cerrada por eliminación**; **SEC-016 sigue cerrada** (la instrucción se sigue registrando en el
+  core). No viola la constitución (VIII se mantiene por el gate `payment_id`). Alcance solo `mcp-cuentas`; el
+  MCP sigue sin puerto y Keycloak/OBO intactos. Detalle histórico en `specs/024`/`025` (marcados *Retirado*). `[029]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -489,12 +463,19 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   clase SEC-006. Solo entorno de prueba; remediación junto con el mTLS de SEC-002/005.
 - **SEC-002 `[017]`**: remediación PARCIAL/en progreso — ver SEC-005; falta la política JWT de borde del
   gateway y el middleware de verificación del app-token en los MCP (seguimiento US2/US3).
-- **SEC-015 (CERRADA por `020`, Alta)**: era el **binding** del step-up emitido pero **no verificado** a
-  la vuelta (token tomado tal cual). `020` lo verifica offline (`paymentId` + importe + hash del
-  beneficiario == intento) antes de capturar, fail-closed. Test `tests/integration/test_sec015_binding.py`.
-- **SEC-016 (CERRADA por `020`, Media)**: era la **instrucción de pago no registrada en el core** antes
-  de autorizar (single-shot, estado efímero). `020` registra la reserva (valida fondos, sin hold) en
-  `preparar` y captura por `payment_id` en `confirmar`. Test `tests/integration/test_sec016_reserva.py`.
+- **SEC-015 (CERRADA por `020` → REGRESADA por `029`, Alta)**: era el **binding** del step-up no verificado
+  a la vuelta; `020` lo verificaba offline antes de capturar. `029` **retiró el step-up** por completo, así
+  que la verificación de binding **desaparece** y la garantía se pierde (registrada en **SEC-019**). El gate
+  de confirmación por `payment_id` (Principio VIII) se conserva.
+- **SEC-016 (CERRADA por `020`, sigue cerrada tras `029`, Media)**: era la **instrucción de pago no
+  registrada en el core** antes de ejecutar. `020` registra la reserva (valida fondos, sin hold) en
+  `preparar` y captura por `payment_id` en `confirmar`; `029` **conserva** ese patrón (solo retiró el paso de
+  autorización intermedio). Test `tests/integration/test_sec016_reserva.py`.
+- **SEC-018 (CERRADA por `029`, Media)**: era el AS de step-up del demo sin endurecer; `029` **eliminó** el
+  AS del stack ⇒ la superficie ya no existe.
+- **SEC-019 (ABIERTA/Aceptada, Alta) `[029]`**: el pago pierde la **autorización fuerte out-of-band** al
+  retirar el step-up; `confirmar_pago` captura con un solo factor (confirmación + `payment_id`). Regresión
+  deliberada, solo entorno de prueba. Remediación: re-introducir step-up sin device-grant/node-oidc-provider.
 
 ## Comandos
 

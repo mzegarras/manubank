@@ -70,17 +70,10 @@ def test_capturar_devuelve_folio_y_es_idempotente():
     core = _core()
     _registrar(core)
     jwt = emitir_jwt("cli-001")
-    folio1 = core.capturar(jwt_usuario=jwt, payment_id="pay_1", token_transaccion="tok")
-    folio2 = core.capturar(jwt_usuario=jwt, payment_id="pay_1", token_transaccion="tok")
+    folio1 = core.capturar(jwt_usuario=jwt, payment_id="pay_1")
+    folio2 = core.capturar(jwt_usuario=jwt, payment_id="pay_1")
     assert folio1 == folio2
     assert core._pagos_ejecutados == 1
-
-
-def test_capturar_requiere_token():
-    core = _core()
-    _registrar(core)
-    with pytest.raises(CoreNoDisponible):
-        core.capturar(jwt_usuario=emitir_jwt("cli-001"), payment_id="pay_1", token_transaccion="")
 
 
 def test_capturar_sobre_reserva_cerrada_falla():
@@ -89,7 +82,7 @@ def test_capturar_sobre_reserva_cerrada_falla():
     jwt = emitir_jwt("cli-001")
     core.cancelar(jwt_usuario=jwt, payment_id="pay_1")
     with pytest.raises(CoreNoDisponible):
-        core.capturar(jwt_usuario=jwt, payment_id="pay_1", token_transaccion="tok")
+        core.capturar(jwt_usuario=jwt, payment_id="pay_1")
 
 
 def test_cancelar_es_idempotente_y_cierra():

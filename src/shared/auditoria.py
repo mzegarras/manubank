@@ -46,12 +46,10 @@ Resultado = Literal[
     "reclamo_creado",  # [013] se registró un reclamo (primera operación con efecto)
     "sin_reclamos",  # [013] el cliente no tiene reclamos registrados
     "pago_preparado",  # [019] se preparó un intent de pago (aún no ejecutado)
-    "pago_realizado",  # [019] se ejecutó el pago tras la autorización step-up aprobada
-    "pago_rechazado",  # [019] la autorización del pago fue rechazada en el authorization server
-    "pago_expirado",  # [019] la autorización/intent expiró antes de aprobarse
+    "pago_realizado",  # [019] se ejecutó el pago (captura en el core). [029] sin step-up previo
+    "pago_expirado",  # [019] el intento/reserva expiró por TTL antes de confirmarse
     "datos_invalidos",  # [019] datos del pago inválidos (importe/moneda/beneficiario), sin tocar el core
     "fondos_insuficientes",  # [020] la cuenta origen no cubre el importe (en preparación o captura)
-    "pago_no_autorizado",  # [020] el binding del token no coincide con el intento (SEC-015), no se ejecuta
     "reserva_registrada",  # [021] el core registró una reserva de pago (intención; aún no capturada)
 ]
 

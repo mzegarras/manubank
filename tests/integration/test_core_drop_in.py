@@ -60,9 +60,9 @@ def test_drop_in_registrar_capturar_idempotente(core_http):
         concepto="c",
     )
     assert ref.startswith("RSV-")
-    folio = core_http.capturar(jwt_usuario=_JWT, payment_id="d1", token_transaccion="t")
+    folio = core_http.capturar(jwt_usuario=_JWT, payment_id="d1")
     assert folio.startswith("PAY-")
-    assert core_http.capturar(jwt_usuario=_JWT, payment_id="d1", token_transaccion="t") == folio
+    assert core_http.capturar(jwt_usuario=_JWT, payment_id="d1") == folio
 
 
 def test_drop_in_cancelar(core_http):

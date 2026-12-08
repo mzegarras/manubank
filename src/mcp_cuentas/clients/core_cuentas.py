@@ -60,25 +60,6 @@ class CoreCuentasClient(Protocol):
         numero: str | None = None,
     ) -> list[MovimientoCuenta]: ...
 
-    def pagar(
-        self,
-        *,
-        jwt_usuario: str,
-        token_transaccion: str,
-        origen: str,
-        beneficiario: str,
-        importe: Decimal,
-        moneda: str,
-        concepto: str,
-        clave_idempotencia: str,
-    ) -> str:
-        """[019] Ejecuta un pago ya AUTORIZADO (token de transacción del step-up) y devuelve el folio.
-
-        `clave_idempotencia` (derivada del `payment_id`) garantiza que un reintento con la misma clave
-        NO produzca un segundo cargo: devuelve el mismo folio (INV-MP4).
-        """
-        ...
-
     def registrar(
         self,
         *,
@@ -98,9 +79,9 @@ class CoreCuentasClient(Protocol):
         """
         ...
 
-    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
+    def capturar(self, *, jwt_usuario: str, payment_id: str) -> str:
         """[020] Captura la reserva de `payment_id` ejecutando con la instrucción GUARDADA (INV-020-3):
-        no recibe importe/beneficiario. Idempotente (mismo folio). Requiere token de transacción no vacío.
+        no recibe importe/beneficiario. Idempotente (mismo folio). [029] Sin token de step-up.
         Reserva cerrada ⇒ `CoreNoDisponible`; fondos ya insuficientes (carrera, D3) ⇒ `FondosInsuficientes`.
         """
         ...
@@ -209,42 +190,6 @@ class CoreCuentasHttp:
             raise CoreNoDisponible(str(exc)) from exc
         return [MovimientoCuenta.model_validate(m) for m in datos]
 
-    def pagar(
-        self,
-        *,
-        jwt_usuario: str,
-        token_transaccion: str,
-        origen: str,
-        beneficiario: str,
-        importe: Decimal,
-        moneda: str,
-        concepto: str,
-        clave_idempotencia: str,
-    ) -> str:
-        # [019] Pago directo legacy: el core [021] NO expone este endpoint (FR-025b, código muerto).
-        try:
-            resp = self._cliente().post(
-                f"{self._base_url}/cuentas/pagos",
-                headers={
-                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_REGISTRAR)}",
-                    "X-Transaction-Token": token_transaccion,
-                    "Idempotency-Key": clave_idempotencia,
-                },
-                json={
-                    "origen": origen,
-                    "beneficiario": beneficiario,
-                    "importe": str(importe),
-                    "moneda": moneda,
-                    "concepto": concepto,
-                },
-                timeout=self._timeout,
-            )
-            resp.raise_for_status()
-            datos = resp.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise CoreNoDisponible(str(exc)) from exc
-        return str(datos["folio"])
-
     def registrar(
         self,
         *,
@@ -282,16 +227,14 @@ class CoreCuentasHttp:
             raise CoreNoDisponible(str(exc)) from exc
         return str(datos["reserva_ref"])
 
-    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
+    def capturar(self, *, jwt_usuario: str, payment_id: str) -> str:
         # [020] Captura por payment_id; el core ejecuta con la instrucción reservada (INV-020-3).
-        if not token_transaccion:
-            raise CoreNoDisponible("captura sin token de transacción")
+        # [029] Sin token de step-up: la autorización out-of-band fue retirada.
         try:
             resp = self._cliente().post(
                 f"{self._base_url}/cuentas/pagos/reservas/{payment_id}/captura",
                 headers={
                     "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_CAPTURAR)}",
-                    "X-Transaction-Token": token_transaccion,
                     "Idempotency-Key": payment_id,
                 },
                 timeout=self._timeout,
@@ -377,30 +320,6 @@ class CoreCuentasFake:
             movs = [m for m in movs if normalizar_numero(m.numero_cuenta) == objetivo]
         return movs
 
-    def pagar(
-        self,
-        *,
-        jwt_usuario: str,
-        token_transaccion: str,
-        origen: str,
-        beneficiario: str,
-        importe: Decimal,
-        moneda: str,
-        concepto: str,
-        clave_idempotencia: str,
-    ) -> str:
-        # [019] Idempotente por `clave_idempotencia`: si ya se ejecutó, devuelve el mismo folio sin
-        # contar una segunda ejecución (INV-MP4). Requiere un token de transacción no vacío (step-up).
-        if not token_transaccion:
-            raise CoreNoDisponible("pago sin token de transacción")
-        if clave_idempotencia in self._pagos:
-            return self._pagos[clave_idempotencia]
-        self._folio_seq += 1
-        folio = f"PAY-{self._folio_seq:04d}"
-        self._pagos[clave_idempotencia] = folio
-        self._pagos_ejecutados += 1
-        return folio
-
     def _cuenta_de(self, *, jwt_usuario: str, origen: str) -> Cuenta | None:
         return next(
             (
@@ -443,10 +362,8 @@ class CoreCuentasFake:
         )
         return reserva_ref
 
-    def capturar(self, *, jwt_usuario: str, payment_id: str, token_transaccion: str) -> str:
-        # [020] Ejecuta con la instrucción GUARDADA (INV-020-3). Idempotente. Requiere token.
-        if not token_transaccion:
-            raise CoreNoDisponible("captura sin token de transacción")
+    def capturar(self, *, jwt_usuario: str, payment_id: str) -> str:
+        # [020] Ejecuta con la instrucción GUARDADA (INV-020-3). Idempotente. [029] Sin token de step-up.
         reserva = self._reservas.get(payment_id)
         if reserva is None:
             raise CoreNoDisponible("reserva inexistente")

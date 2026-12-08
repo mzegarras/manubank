@@ -77,14 +77,30 @@ def test_inv_mp7_salida_sin_numero_ni_beneficiario_en_claro():
     }
 
 
-def test_inv_mp3_gate_core_no_se_ejecuta_sin_aprobacion():
+def test_inv_029_6_gate_core_no_se_ejecuta_sin_preparar():
+    # [029] El gate del Principio VIII es el `payment_id` del two-step: confirmar con una referencia que
+    # NO viene de un preparar válido ⇒ no_pertenece y el core NO se invoca.
+    client = _client()
+    jwt = emitir_jwt("cli-001")
+    res = client.invocar(
+        "confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": "pay_inexistente"}
+    )
+    assert res["resultado"] == "no_pertenece"
+    assert client._core._pagos_ejecutados == 0
+
+
+def test_inv_029_1_2_captura_directa_e_idempotente():
+    # [029] confirmar captura directo en la PRIMERA llamada (sin autorización out-of-band); un segundo
+    # confirmar devuelve el MISMO folio sin re-debitar.
     client = _client()
     jwt = emitir_jwt("cli-001")
     pid = _preparar(client, jwt)
-    # Preparar + confirmar (pendiente) sin aprobar: el core NO se invoca (gate del Principio VIII).
-    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert client._core._pagos_ejecutados == 0
+    r1 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r1["resultado"] == "pago_realizado" and r1["folio"]
+    assert "url" not in r1  # INV-029-7: no se emite enlace al cliente/LLM
+    r2 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r2["resultado"] == "pago_realizado" and r2["folio"] == r1["folio"]
+    assert client._core._pagos_ejecutados == 1
 
 
 def test_inv_mp13_auditoria_sin_pii_y_folio_como_referencia(caplog):
@@ -92,8 +108,6 @@ def test_inv_mp13_auditoria_sin_pii_y_folio_como_referencia(caplog):
     jwt = emitir_jwt("cli-001")
     with caplog.at_level(logging.INFO, logger="manubank.auditoria"):
         pid = _preparar(client, jwt)
-        client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-        client.autorizacion_pagos.aprobar(client.autorizacion_pagos.ultimo_device_code)
         res = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
 
     lineas = [m for m in caplog.messages if m.startswith("auditoria ")]

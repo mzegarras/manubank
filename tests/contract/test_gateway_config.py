@@ -71,14 +71,9 @@ def test_modo_stateless():
     assert _cargar()["mcp"]["statefulMode"] == "stateless"
 
 
-def test_inv_024_6_as_stepup_no_es_target_ni_mcp_expone_puerto():
-    """[024] El AS de step-up es un AS de borde, NO una capacidad del agente: no es target del
-    gateway. Y el MCP de cuentas sigue sin puerto de host (polling saliente, sin callback)."""
-    mcp = _cargar()["mcp"]
-    nombres = {t["name"] for t in mcp["targets"]}
-    assert "pago-stepup-as" not in nombres
-    for t in mcp["targets"]:
-        assert "stepup" not in t["mcp"]["host"].lower()
+def test_mcp_cuentas_sin_puerto_de_host():
+    """[029] El MCP de cuentas sigue sin puerto de host (Principio X). Tras retirar el step-up ya no
+    existe ningún authorization server de pago en el stack ni como target del gateway."""
     compose = yaml.safe_load(
         (_CONFIG.resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     )

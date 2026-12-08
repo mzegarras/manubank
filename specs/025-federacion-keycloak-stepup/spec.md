@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Publicado
+**Status**: Retirado por 029 (el step-up de pago y su federación de login se eliminaron por completo)
 
 **Input**: User description: "Implementa la federacion con keycloak"
 

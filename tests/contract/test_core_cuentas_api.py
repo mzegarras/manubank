@@ -168,27 +168,13 @@ def test_captura_debita_e_idempotente(client):
     }
     client.post("/cuentas/pagos/reservas", headers=_auth("cli-001"), json=body)
     before = _saldo_ahorros(client)
-    cab = {**_auth("cli-001"), "X-Transaction-Token": "tok-1"}
+    cab = _auth("cli-001")
     r1 = client.post("/cuentas/pagos/reservas/pay-4/captura", headers=cab)
     assert r1.status_code == 200 and r1.json()["folio"].startswith("PAY-")
     assert _saldo_ahorros(client) == before - Decimal("100.00")  # debita (D4)
     r2 = client.post("/cuentas/pagos/reservas/pay-4/captura", headers=cab)
     assert r2.json()["folio"] == r1.json()["folio"]  # INV-C6
     assert _saldo_ahorros(client) == before - Decimal("100.00")  # no re-debita
-
-
-def test_captura_sin_token_rechaza(client):
-    body = {
-        "payment_id": "pay-5",
-        "origen": "0011-2233-4455-1234",
-        "beneficiario": "X",
-        "importe": "10.00",
-        "moneda": "PEN",
-        "concepto": "c",
-    }
-    client.post("/cuentas/pagos/reservas", headers=_auth("cli-001"), json=body)
-    r = client.post("/cuentas/pagos/reservas/pay-5/captura", headers=_auth("cli-001"))
-    assert r.status_code == 400  # INV-C10
 
 
 def test_cancelacion_idempotente_y_no_capturable(client):
@@ -213,8 +199,5 @@ def test_cancelacion_idempotente_y_no_capturable(client):
         ).status_code
         == 200
     )
-    r = client.post(
-        "/cuentas/pagos/reservas/pay-6/captura",
-        headers={**_auth("cli-001"), "X-Transaction-Token": "t"},
-    )
+    r = client.post("/cuentas/pagos/reservas/pay-6/captura", headers=_auth("cli-001"))
     assert r.status_code == 404  # reserva cerrada ⇒ no capturable

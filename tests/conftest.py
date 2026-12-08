@@ -9,7 +9,6 @@ import jwt
 import pytest
 
 from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria
-from src.mcp_cuentas.clients.autorizacion_stepup import AutorizacionStepUpFake
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake
 from src.mcp_cuentas.handlers.confirmar_pago import confirmar_pago
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
@@ -205,9 +204,8 @@ class McpClientFake:
         self._core = core if core is not None else CoreCuentasFake({})
         self._tokenizador = TokenizacionFake(ahora=AHORA)
         # [019] Estado de pagos compartido entre preparar/confirmar (como el almacén interno del MCP).
+        # [029] Retirado el step-up: confirmar captura directo, sin authorization server.
         self._almacen_pagos = AlmacenIntentsEnMemoria()
-        self.autorizacion_pagos = AutorizacionStepUpFake()
-        self.dominios_pago = ("manubank.test",)
 
     def listar_tools(self) -> list:
         return definiciones_cuentas()
@@ -259,9 +257,7 @@ class McpClientFake:
             jwt_usuario=jwt_usuario,
             payment_id=payment_id,
             core=self._core,
-            autorizacion=self.autorizacion_pagos,
             almacen=self._almacen_pagos,
-            dominios_permitidos=self.dominios_pago,
             jwt_secret=None,
             jwt_algoritmo="HS256",
             ahora=AHORA,
@@ -269,10 +265,6 @@ class McpClientFake:
         salida: dict = {"resultado": respuesta.resultado}
         if respuesta.payment_id:
             salida["payment_id"] = respuesta.payment_id
-        if respuesta.url:
-            salida["url"] = respuesta.url
-            salida["dominio"] = respuesta.dominio
-            salida["mensaje_autorizacion"] = respuesta.mensaje
         if respuesta.comprobante is not None:
             salida["folio"] = respuesta.comprobante.folio
             salida["estado_pago"] = respuesta.comprobante.estado_pago
