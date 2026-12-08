@@ -93,6 +93,22 @@
       }
     },
     {
+      "name": "cuentas:pagos:preparar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "cuentas:pagos:confirmar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
       "name": "aud-mcp-cuentas",
       "protocol": "openid-connect",
       "attributes": {
@@ -263,6 +279,8 @@
         "aud-mcp-reclamos",
         "cuentas:leer",
         "cuentas:movimientos:leer",
+        "cuentas:pagos:preparar",
+        "cuentas:pagos:confirmar",
         "tarjetas:leer",
         "tarjetas:movimientos:leer",
         "reclamos:preparar",

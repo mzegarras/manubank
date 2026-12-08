@@ -139,7 +139,7 @@ mcp:
             # [018] La audiencia por-MCP NO va como parámetro `audience` (Keycloak lo trataría como
             # un clientId → "Audience not found"): se obtiene pidiendo el scope `aud-mcp-cuentas`,
             # cuyo audience-mapper fija `aud=manubank-mcp-cuentas`. Scopes de capacidad downscopeados.
-            scopes: [aud-mcp-cuentas, cuentas:leer, cuentas:movimientos:leer]
+            scopes: [aud-mcp-cuentas, cuentas:leer, cuentas:movimientos:leer, cuentas:pagos:preparar, cuentas:pagos:confirmar]
     - name: mcp-tarjetas
       mcp:
         host: http://mcp-tarjetas:8000/mcp

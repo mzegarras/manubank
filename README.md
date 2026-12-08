@@ -69,6 +69,15 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   authorize/capture; cierra **SEC-016**); las reservas no capturadas se cierran. Estados nuevos:
   `fondos_insuficientes`, `pago_no_autorizado`. Ver
   [`specs/020-pago-reserva-y-vinculo`](specs/020-pago-reserva-y-vinculo/spec.md).
+- **Transferencias habilitadas en el agente** (`[022]`): se retira del system prompt la restricción de
+  "solo lectura / no transferencias" y se generaliza el gate de confirmación (Principio VIII) a
+  **cualquier acción con efecto**, sin nombrar tools (Principio I). El backend y las tools de pago ya
+  existían (`019`/`020`); además se **completó el cableado OBO** que faltaba: los scopes
+  `cuentas:pagos:preparar` y `cuentas:pagos:confirmar` se **definen en el realm**, se asignan al cliente
+  `gateway-manubank` y se **piden en el canje OBO** del target `mcp-cuentas` (antes el token delegado no
+  los llevaba y todo pago caía en `no_autenticado`). Verificado en vivo: una transferencia produce
+  `preparar_pago → pago_preparado` (reserva en el core) y el agente pide confirmación explícita antes de
+  capturar.
 
 El agente **solo** alcanza los MCP —y, desde `011`, también el modelo— a través del gateway
 (frontera de confianza, Principio IV/X): el gateway exige una credencial de aplicación y los MCP
@@ -232,11 +241,15 @@ export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-
 #    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
-#    [019] Pago/transferencia (operación con efecto + autorización step-up por URL). El agente prepara
-#    el pago, pide confirmación y, al confirmar, el CLIENTE abre una URL de autorización (en el demo, el
-#    authorization server de pago es FAKE; MANUBANK_PAGO_AS_URL vacío) y sondea hasta aprobar. La URL se
-#    valida contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS (demo: manubank.test). Requiere TTY (-it) para el [s/N]:
-docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 200 soles de mi cuenta de ahorros a la cuenta de Juan"
+#    [022] Pago/transferencia (operación con efecto + autorización step-up por URL). El agente YA ejecuta
+#    transferencias (se retiró la restricción de solo lectura del prompt) y los scopes OBO de pago
+#    (cuentas:pagos:preparar/confirmar) vienen provisionados en el realm y el gateway: no requiere config
+#    extra. El agente prepara el pago (reserva en el core), resume origen/beneficiario ENMASCARADOS e
+#    importe y PIDE CONFIRMACIÓN explícita; al confirmar, el CLIENTE (no el LLM) abre una URL de
+#    autorización (en el demo el authorization server de pago es FAKE; MANUBANK_PAGO_AS_URL vacío),
+#    validada contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS (demo: manubank.test), y sondea hasta aprobar. El
+#    pago solo se ejecuta tras la aprobación (gate del Principio VIII). Requiere TTY (-it) para el [s/N]:
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo"
 
 # 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
 #    Necesita -it (TTY) y que `agent` reciba el flag -i como comando:
@@ -391,12 +404,14 @@ y reutiliza un **pool HTTP** de sockets calientes. Variables opcionales (ver `.e
 `MANUBANK_MCP_MAX_CONNECTIONS` (200), `MANUBANK_MCP_MAX_KEEPALIVE` (50). El gateway corre en modo
 **stateless** (`statefulMode: stateless`): un reinicio no invalida la sesión del cliente.
 
-Se espera **440 passed, 14 skipped, 2 xfailed** (las pruebas de identidad `[017]` corren **sin**
+Se espera **440 passed, 15 skipped, 2 xfailed** (las pruebas de identidad `[017]` corren **sin**
 Keycloak: usan un par RSA de prueba y un JWKS inyectado).
 
-- Los **14 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
+- Los **15 skipped** son las *evals de comportamiento* (`tests/evals/comportamiento/`): ejecutan el
   agente real y se omiten si no hay `ANTHROPIC_API_KEY` (nunca fallan por su ausencia). Incluyen la
-  eval `[015]` de **cargos duplicados** (el agente consulta movimientos por producto con su `id_ref`).
+  eval `[015]` de **cargos duplicados** (el agente consulta movimientos por producto con su `id_ref`) y
+  la `[022]` que verifica que una **transferencia** ya no se rechaza por "fuera de alcance" (sí lo sigue
+  un **préstamo**, para el que no hay herramienta).
 - Los **2 xfailed** son intencionales: las pruebas objetivo de **SEC-004** (movimientos en claro) y
   **SEC-008** (descripción de reclamo en claro) seguirán fallando hasta tokenizar/sanear esas salidas.
 - `[017]` **SEC-011** (identidad de usuario autoafirmada) queda cubierta a nivel de código:
