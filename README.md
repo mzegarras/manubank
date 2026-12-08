@@ -227,24 +227,20 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 0) [024/025] Prerrequisitos del step-up de pago (solo para transferencias; una vez):
-#    (a) Cert TLS self-signed del AS (SEC-018). (b) DOS entradas en /etc/hosts que el NAVEGADOR debe
-#    resolver a 127.0.0.1: `auth.manubank.test` (URL de verificación del AS) y `keycloak` (páginas de
-#    login de Keycloak en la federación [025]; Keycloak usa KC_HOSTNAME=http://keycloak:8080 en sus
-#    enlaces, y el compose lo publica también en el host :8080 para que el navegador lo alcance).
-./pago-stepup-as/tls/gen-cert.sh
-echo "127.0.0.1  auth.manubank.test" | sudo tee -a /etc/hosts   # si no lo tienes ya
-echo "127.0.0.1  keycloak"           | sudo tee -a /etc/hosts   # [025] para el login federado en el navegador
+# 0) [026] Step-up de pago: Keycloak es el ÚNICO AS (Device Grant + RAR vía extensión Java). El AS node
+#    (pago-stepup-as) se ELIMINÓ. La imagen de Keycloak es CUSTOM (hornea keycloak-rar-extension):
+docker compose build keycloak
+#    ⚠️ INCOMPLETO (integración viva diferida): falta `DeviceRarCapture` (capturar el authorization_details
+#     que Keycloak descarta en el device endpoint — research R1, probable fork del endpoint). Hasta
+#     implementarlo, el token sale SIN el claim ⇒ el banco responde pago_no_autorizado (fail-closed, seguro),
+#     es decir una transferencia NO se completa todavía. Ver specs/026-stepup-keycloak-rar/ y
+#     keycloak-rar-extension/README.md. (Para el demo de SOLO lectura, el step-up no hace falta.)
 
-# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger + el AS de step-up:
-docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger pago-stepup-as
-#    [024] pago-stepup-as es el authorization server REAL del step-up de pago (Node + node-oidc-provider:
-#     Device Grant RFC 8628 + RAR RFC 9396). Servicio de BORDE expuesto al navegador por TLS en :9005
-#     (https://auth.manubank.test:9005), NO target del gateway (Principio X); el MCP lo sondea de salida.
-#     Emite el token con authorization_details que el MCP reverifica (binding, SEC-015). [025] El login del
-#     AS se FEDERA a Keycloak (SSO): el usuario autoriza con su identidad real y el MCP exige que el `sub`
-#     del autorizador sea el dueño del pago (pago_no_autorizado si no).
-#     ⚠️ scaffold no validado del todo: la 1ª corrida puede requerir ajustes (ver pago-stepup-as/README).
+# 1) Levanta Keycloak (imagen custom) + la frontera + los MCP + el core + el vault y Redis + Jaeger:
+docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
+#    [026] El MCP sondea el Device Grant de Keycloak (cliente `stepup-device`); `binding.py` reverifica el
+#     authorization_details (binding, SEC-015) y el `sub` (identidad == dueño, [025]). El AS fake se usa en
+#     pruebas (MANUBANK_PAGO_AS_URL vacío).
 #    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
 #     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
@@ -271,13 +267,11 @@ docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cu
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
 #    [022]/[024] Pago/transferencia (operación con efecto + autorización step-up REAL). El agente prepara el
 #    pago (reserva en el core), resume origen/beneficiario ENMASCARADOS e importe y PIDE CONFIRMACIÓN
-#    explícita; al confirmar, el CLIENTE (no el LLM) valida y abre la URL de autorización
-#    (https://auth.manubank.test:9005, validada contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS=manubank.test). [024]
-#    Con pago-stepup-as levantado (paso 0/1), autorizas DE VERDAD en el navegador (acepta el cert self-signed,
-#    SEC-018): inicias sesión (usuario demo), ves el detalle del pago y Apruebas; el MCP sondea y captura en
-#    el core. El token lleva authorization_details que el MCP reverifica (binding). El pago solo se ejecuta
-#    tras la aprobación (gate del Principio VIII). Si NO levantas pago-stepup-as, deja MANUBANK_PAGO_AS_URL
-#    vacío y se usa el AS fake. Requiere TTY (-it) para el [s/N]:
+#    explícita; al confirmar, el CLIENTE (no el LLM) valida y abre la URL de autorización del Device Grant
+#    de Keycloak. El token lleva authorization_details que el MCP reverifica (binding, SEC-015) + el `sub`
+#    (identidad == dueño, [025]). ⚠️ [026] El flujo de pago NO se completa aún en vivo: falta `DeviceRarCapture`
+#    (el token sale sin el claim ⇒ pago_no_autorizado, fail-closed). Con MANUBANK_PAGO_AS_URL vacío se usa el
+#    AS fake. Requiere TTY (-it) para el [s/N]:
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo"
 
 # 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).

@@ -85,6 +85,9 @@ class Config:
     # [025] Verificación TLS del canal MCP→AS de step-up. Default True; el demo la desactiva porque el
     # AS usa cert self-signed (SEC-018). Solo afecta la confianza del transporte, no la lógica.
     pago_as_verify_tls: bool
+    # [026] client_id del cliente Device Grant en el AS (Keycloak). Antes se usaba el oidc_client_id del
+    # MCP; con Keycloak como AS se usa un cliente device público dedicado (`stepup-device`).
+    pago_as_client_id: str
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -180,4 +183,5 @@ def cargar_config() -> Config:
         pago_as_url=(os.getenv("MANUBANK_PAGO_AS_URL") or None),
         pago_as_verify_tls=os.getenv("MANUBANK_PAGO_AS_VERIFY_TLS", "true").lower()
         in ("1", "true", "yes"),
+        pago_as_client_id=os.getenv("MANUBANK_PAGO_AS_CLIENT_ID", "stepup-device"),
     )
