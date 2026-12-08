@@ -18,10 +18,6 @@ from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
 from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria
-from src.mcp_cuentas.clients.autorizacion_stepup import (
-    AutorizacionStepUpFake,
-    AutorizacionStepUpHttp,
-)
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake, CoreCuentasHttp
 from src.mcp_cuentas.handlers.confirmar_pago import confirmar_pago
 from src.mcp_cuentas.handlers.consultar_cuentas import consultar_cuentas
@@ -98,18 +94,9 @@ def _construir_tokenizador():
 
 _tokenizador = _construir_tokenizador()
 
-# [019] Pago/transferencia: almacén de intents (gate/idempotencia, interno al MCP) y cliente de
-# autorización step-up (Device Grant). Con `pago_as_url` → real contra Keycloak; si no, fake (demo).
+# [019] Pago/transferencia: almacén de intents (gate/idempotencia, interno al MCP). [029] Retirado el
+# step-up: `confirmar_pago` captura directo la reserva del core, sin authorization server.
 _almacen_pagos = AlmacenIntentsEnMemoria(ttl_segundos=_config.pago_intent_ttl_segundos)
-_autorizacion = (
-    AutorizacionStepUpHttp(
-        _config.pago_as_url,
-        client_id=_config.oidc_client_id,
-        verify_tls=_config.pago_as_verify_tls,
-    )
-    if _config.pago_as_url
-    else AutorizacionStepUpFake()
-)
 
 
 # [017] Verificador de identidad (JWKS/OIDC o ruta de prueba). Construcción PEREZOSA: no se crea en
@@ -332,10 +319,9 @@ def consultar_movimientos_cuenta_tool(
 
 
 # [019] Pago/transferencia (operación con efecto, Principio VIII). Dos tools: preparar_pago emite un
-# payment_id (gate/idempotencia) con el resumen enmascarado; confirmar_pago devuelve la URL de
-# autorización (requiere_autorizacion) que el cliente abre, y hace de punto de polling hasta el estado
-# terminal. jwt_usuario/ctx fuera del schema visible (Principio IV). SEC-004 [019]: el beneficiario va
-# enmascarado y el concepto saneado.
+# payment_id (gate/idempotencia) con el resumen enmascarado; confirmar_pago captura directo la reserva
+# del core por payment_id ([029], step-up retirado). jwt_usuario/ctx fuera del schema visible (Principio
+# IV). SEC-004 [019]: el beneficiario va enmascarado y el concepto saneado.
 @mcp.tool()
 def preparar_pago_tool(
     jwt_usuario: str,
@@ -421,23 +407,20 @@ def confirmar_pago_tool(
         Field(
             description=(
                 "La referencia `payment_id` que devolvió preparar el pago. No la inventes; úsala tal "
-                "cual. Vuelve a llamar con el mismo `payment_id` para consultar el avance (es seguro: "
-                "no duplica el pago)."
+                "cual. Es idempotente: volver a llamar con el mismo `payment_id` no duplica el pago."
             )
         ),
     ],
     ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
-    """Confirma y ejecuta un pago previamente preparado, tras la autorización del cliente. El pago solo
-    se ejecuta cuando el cliente lo autoriza con factor fuerte; abrir el enlace de autorización NO basta.
-    Llama a esta herramienta con el `payment_id`; es idempotente y se puede volver a llamar para seguir
-    el avance sin riesgo de duplicar el pago.
+    """Confirma y ejecuta un pago previamente preparado, tras la confirmación explícita del cliente.
+    Llama a esta herramienta con el `payment_id` SOLO cuando el cliente ya confirmó el detalle que le
+    mostraste en la preparación; es idempotente (no duplica el pago si se vuelve a llamar).
 
-    Devuelve `{estado, mensaje, datos}`. `estado` puede ser: `requiere_autorizacion` (hay que autorizar
-    en el navegador; la aplicación se encarga de abrir el enlace y esperar — tú solo informa que se pidió
-    la autorización), `pago_pendiente` (aún sin aprobar), `pago_realizado` (`datos.folio` es el
-    comprobante; comunícaselo al cliente), `pago_rechazado`, `pago_expirado` (hay que volver a prepararlo),
-    `no_pertenece` (el pago no es del cliente o caducó), `no_autenticado` o `error_origen`.
+    Devuelve `{estado, mensaje, datos}`. `estado` puede ser: `pago_realizado` (`datos.folio` es el
+    comprobante; comunícaselo al cliente), `pago_expirado` (el pago preparado caducó; hay que volver a
+    prepararlo), `fondos_insuficientes`, `no_pertenece` (el pago no es del cliente o caducó),
+    `no_autenticado` o `error_origen`.
     """
     if _verificar_acceso(
         jwt_usuario, operacion="confirmar_pago", scope="cuentas:pagos:confirmar", ctx=ctx
@@ -447,9 +430,7 @@ def confirmar_pago_tool(
         jwt_usuario=jwt_usuario,
         payment_id=payment_id,
         core=_core,
-        autorizacion=_autorizacion,
         almacen=_almacen_pagos,
-        dominios_permitidos=_config.pago_dominios_permitidos,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
         verificador=_obtener_verificador(),
@@ -458,10 +439,6 @@ def confirmar_pago_tool(
     salida: dict = {"resultado": respuesta.resultado}
     if respuesta.payment_id:
         salida["payment_id"] = respuesta.payment_id
-    if respuesta.url:
-        salida["url"] = respuesta.url
-        salida["dominio"] = respuesta.dominio
-        salida["mensaje_autorizacion"] = respuesta.mensaje
     if respuesta.comprobante is not None:
         salida["folio"] = respuesta.comprobante.folio
         salida["estado_pago"] = respuesta.comprobante.estado_pago

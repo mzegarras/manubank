@@ -189,13 +189,10 @@ def post_reserva(
 def post_captura(
     payment_id: str,
     authorization: str | None = Header(default=None),
-    x_transaction_token: str | None = Header(default=None, alias="X-Transaction-Token"),
 ) -> dict:
     ctx = _ctx(authorization, "core:pagos:capturar")
     try:
-        folio = _servicio().capturar(
-            sub=ctx.sub, payment_id=payment_id, token_transaccion=x_transaction_token or ""
-        )
+        folio = _servicio().capturar(sub=ctx.sub, payment_id=payment_id)
     except FondosInsuficientes as exc:
         auditoria.registrar(
             contexto=ctx,

@@ -808,11 +808,18 @@ el LLM se **preserva** (sigue como argumento excluido del schema, ahora resuelto
 
 ## SEC-015 — Binding de autorización del pago registrado pero no verificado a la vuelta
 - **Severidad**: Alta
-- **Estado**: Cerrada (por `020`)
+- **Estado**: Cerrada por `020` → **REGRESADA por `029`** (el mecanismo que la cerraba fue retirado)
 - **Fecha de registro**: 2026-12-07
-- **Feature / módulo**: `019` (detectada) → `020` (remediada); `src/mcp_cuentas`
+- **Feature / módulo**: `019` (detectada) → `020` (remediada) → `029` (regresada); `src/mcp_cuentas`
 - **Principio incumplido**: VIII (Operaciones con efecto) — el gate de autorización no era verificable
   extremo a extremo.
+
+**Nota [029] — REGRESIÓN**: `029` **retiró por completo** la autorización fuerte out-of-band del pago
+(Device Grant + authorization server + `authorization_details`). Con ello **desaparece** la verificación
+de binding que `020` introdujo: ya no hay token de step-up que reverificar. La garantía "lo que se
+autoriza == lo que se ejecuta" se **pierde**; la pérdida se registra como **SEC-019** (brecha paraguas).
+Se mantiene el gate de confirmación de Principio VIII por el patrón `preparar`/`confirmar` + `payment_id`
+(no es segundo factor). Tests de binding eliminados (`test_sec015_binding.py`, `test_binding_pago.py`).
 
 **Descripción**: En `019`, el step-up emitía un `authorization_details` (RAR) pero el MCP tomaba el
 `token_transaccion` aprobado **tal cual** y ejecutaba sin comprobar que la autorización correspondiera a
@@ -846,7 +853,15 @@ ejecuta con la instrucción guardada). Idempotencia preservada; reservas no capt
 (US3). Residual aceptado: sin hold, una retirada concurrente entre preparar y capturar puede hacer
 fallar la captura (sin cargo; se cierra la reserva; ver research D3).
 **Detección / verificación**: `tests/integration/test_sec016_reserva.py`,
-`tests/unit/test_core_reservas.py`, escenarios E4/E5/E7 en `tests/integration/test_pago_stepup.py`.
+`tests/unit/test_core_reservas.py`.
+
+**Nota [029] — SIGUE CERRADA**: `029` retiró el step-up pero **conserva** el patrón reserva/captura del
+core: `preparar_pago` sigue **registrando** la reserva (instrucción durable + validación de fondos) y
+`confirmar_pago` sigue **capturando** por `payment_id` con la instrucción guardada. Lo que se retiró fue
+el paso de **autorización** entre ambos, no el registro de la instrucción. La instrucción sigue siendo
+fuente de verdad del core antes de ejecutar ⇒ SEC-016 permanece cerrada (ver SEC-019 para la garantía
+que sí se perdió). El escenario que vivía en el eliminado `test_pago_stepup.py` quedó cubierto por
+`test_sec016_reserva.py`.
 
 ---
 
@@ -882,13 +897,19 @@ una vez resuelta la cascada de audiencias por-cliente de Keycloak (dependiente d
 mcp-cuentas sin `MANUBANK_CORE_OBO`). El rechazo resource-server del core está cubierto por
 `tests/contract/test_core_resource_server.py` (aud ajena ⇒ 401, scope insuficiente ⇒ 403).
 
-## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed; **REDUCIDA por `025`**)
+## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed; **CERRADA por `029`**)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal) — **reducida** por `025`
+- **Estado**: **Cerrada por `029`** (el AS fue eliminado del stack; la superficie ya no existe)
 - **Fecha de registro**: 2026-12-08
-- **Feature / módulo**: `024-pago-device-grant-real` (reducida en `025-federacion-keycloak-stepup`)
+- **Feature / módulo**: `024-pago-device-grant-real` (reducida en `025`) → eliminada en `029`
 - **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012: superficie de prueba sin endurecer).
+
+**Nota [029] — CIERRE POR ELIMINACIÓN**: `029` retiró por completo el authorization server de step-up
+(`pago-stepup-as`) del árbol y del `docker-compose.yml`, junto con su cliente `stepup-as` del realm y el
+puerto `9005`. Ya no hay TLS self-signed, usuario/federación de prueba ni secreto del AS que endurecer:
+la brecha desaparece **por eliminación de la superficie** (no por endurecimiento). La pérdida de la
+autorización fuerte que ese AS proveía se registra en **SEC-019**.
 
 **Nota [025] — REDUCCIÓN**: la federación del login del AS a Keycloak **elimina el usuario/credencial
 local** del AS: la autenticación del autorizador ocurre ahora en Keycloak (SSO) y el MCP exige que el
@@ -915,8 +936,48 @@ puerto expuesto (clase SEC-006/SEC-012).
 **Remediación comprometida**: TLS real + federación/endurecimiento del login del AS; cierre conjunto con el
 endurecimiento del borde (SEC-006/SEC-012).
 
-**Detección / verificación**: revisión de `pago-stepup-as/` (cert self-signed en `tls/`, usuario demo en
-`server.js`) y del `docker-compose.yml` (`pago-stepup-as` con puerto de host y TLS self-signed).
+**Detección / verificación**: el servicio ya **no existe** en el árbol ni en `docker-compose.yml` (se
+eliminó en `029`); el `docker-compose.yml` no define ningún authorization server de step-up y no publica
+el puerto `9005`.
+
+---
+
+## SEC-019 — Pago sin autorización fuerte out-of-band (step-up retirado)
+
+- **Severidad**: Alta
+- **Estado**: Aceptada (temporal) — regresión deliberada y documentada
+- **Fecha de registro**: 2026-12-08
+- **Feature / módulo**: `029-retiro-device-flow-oidc`; `src/mcp_cuentas`
+- **Principio afectado**: ninguno estructural de la constitución (Principio VIII se **mantiene** por el
+  gate `preparar`/`confirmar` + `payment_id`); se pierde **endurecimiento** por encima de la línea base.
+
+**Descripción**: `029` retiró por completo la autorización fuerte **out-of-band** del pago (Device
+Authorization Grant + authorization server de borde + `authorization_details` RAR), porque ese camino
+nunca cerró en vivo, era frágil y arrastraba scaffold muerto. En consecuencia, un pago preparado se
+**confirma y captura directo** por `payment_id`, **sin** segundo factor del cliente, **sin** verificación
+de **binding** (qué se paga, antes SEC-015) y **sin** verificación de la **identidad del autorizador**
+(quién paga, antes el match de `025`). El banco sigue validando pertenencia del origen y fondos, y la
+confirmación sigue siendo explícita (two-step + `payment_id`), pero ya no hay prueba criptográfica de que
+el dueño aprobó *ese* pago exacto.
+
+**Impacto**: un `confirmar_pago` con un `payment_id` válido ejecuta la transferencia sin reautenticación
+ni aprobación fuera de banda. Si el contexto de la conversación (JWT de usuario) está comprometido o un
+contenido inyectado logra inducir una confirmación, no hay segundo factor que lo detenga. Equivale a
+**reabrir la clase de SEC-015** (binding no verificado) y a renunciar al refuerzo de identidad de `025`.
+
+**Condición de uso**: Aceptable **solo en entorno de prueba**, como decisión explícita de alcance
+(`029`, clarificación de sesión 2026-12-08): se prioriza un árbol limpio sin el mecanismo frágil sobre
+mantener un step-up a medias. No apto para producción.
+
+**Remediación comprometida**: re-introducir una autorización fuerte del pago **sin** Device Grant ni
+authorization server node-oidc-provider (p. ej. un flujo de aprobación basado en el IdP ya presente,
+con binding del `authorization_details` reverificado y match de identidad del autorizador), en una
+feature futura. Mientras tanto, la capacidad de pago queda con confirmación de un solo factor.
+
+**Detección / verificación**: `confirmar_pago` captura en la primera llamada de un intent `pendiente`
+(sin estado `requiere_autorizacion`/`autorizando`); evals `tests/evals/estructurales/test_principio_viii_pago.py`
+(gate = `payment_id`), `tests/contract/test_mcp_pagos.py` (captura directa + idempotencia). Ausencia de
+cualquier authorization server de step-up en el stack (ver SEC-018).
 
 ---
 

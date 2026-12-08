@@ -1,8 +1,11 @@
-"""Eval estructural del pago ([019], Principio VIII + I + URL fuera del LLM). Sin red.
+"""Eval estructural del pago ([019], Principio VIII + I). Sin red.
+
+[029] Retirado el step-up: el gate del Principio VIII es el patrón de dos pasos `preparar_pago` →
+`confirmar_pago` con el `payment_id` como clave; sin un pago preparado válido, el core NO ejecuta.
+`confirmar_pago` captura directo y su resultado NUNCA contiene una URL (ya no se genera ninguna).
 
 - Principio I: el system prompt NO nombra las tools de pago ni sus estados.
-- Principio VIII (gate): sin autorización aprobada, el core NO ejecuta el pago.
-- URL: la URL de autorización nunca forma parte del resultado terminal que ve el LLM.
+- Principio VIII (gate): sin un `payment_id` de un preparar válido, el core NO ejecuta el pago.
 """
 
 from __future__ import annotations
@@ -10,7 +13,6 @@ from __future__ import annotations
 from decimal import Decimal
 
 from src.agent.prompts.system_prompt import SYSTEM_PROMPT
-from src.mcp_cuentas.clients.autorizacion_stepup import EstadoAutorizacion
 from src.mcp_cuentas.clients.core_cuentas import CoreCuentasFake
 from src.mcp_cuentas.models import Cuenta, EstadoCuenta, TipoCuenta
 from tests.conftest import McpClientFake, emitir_jwt
@@ -22,7 +24,6 @@ def test_principio_i_prompt_no_nombra_tools_ni_estados_de_pago():
         "preparar_pago",
         "confirmar_pago",
         "pago_preparado",
-        "requiere_autorizacion",
         "pago_realizado",
         "payment_id",
     ):
@@ -47,11 +48,9 @@ def _client() -> McpClientFake:
     )
 
 
-def test_principio_viii_gate_sin_aprobacion_no_ejecuta():
-    client = _client()
-    jwt = emitir_jwt("cli-001")
+def _preparar(client: McpClientFake, jwt: str) -> str:
     id_ref = client.invocar("consultar_cuentas_tool", {"jwt_usuario": jwt})["cuentas"][0]["id_ref"]
-    pid = client.invocar(
+    return client.invocar(
         "preparar_pago_tool",
         {
             "jwt_usuario": jwt,
@@ -61,54 +60,24 @@ def test_principio_viii_gate_sin_aprobacion_no_ejecuta():
             "moneda": "PEN",
         },
     )["payment_id"]
-    # Confirmar repetidamente sin aprobar: nunca ejecuta (gate del Principio VIII).
-    for _ in range(3):
-        client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+
+
+def test_principio_viii_gate_sin_preparar_no_ejecuta():
+    # [029] El gate es el payment_id del two-step: confirmar sin un preparar válido ⇒ no_pertenece,
+    # el core NO se invoca.
+    client = _client()
+    jwt = emitir_jwt("cli-001")
+    r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": "pay_nope"})
+    assert r["resultado"] == "no_pertenece"
     assert client._core._pagos_ejecutados == 0
 
 
-def test_url_solo_en_requiere_autorizacion_no_en_terminal():
-    client = _client()
-    client.autorizacion_pagos.estado_inicial = EstadoAutorizacion.aprobado
-    jwt = emitir_jwt("cli-001")
-    id_ref = client.invocar("consultar_cuentas_tool", {"jwt_usuario": jwt})["cuentas"][0]["id_ref"]
-    pid = client.invocar(
-        "preparar_pago_tool",
-        {
-            "jwt_usuario": jwt,
-            "id_ref": id_ref,
-            "beneficiario": "0099-8877-6655-4321",
-            "importe": "200.00",
-            "moneda": "PEN",
-        },
-    )["payment_id"]
-    r1 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert "url" in r1  # la URL solo aparece en requiere_autorizacion (la consume el cliente)
-    r2 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r2["resultado"] == "pago_realizado" and "url" not in r2
-
-
-def test_020_binding_no_coincide_no_ejecuta_ni_filtra():
-    # [020] SEC-015: binding manipulado ⇒ pago_no_autorizado, sin ejecutar y sin filtrar URL/token/hash.
+def test_confirmar_captura_directo_sin_url():
+    # [029] Con un pago preparado, confirmar captura en la primera llamada y el resultado no lleva URL.
     client = _client()
     jwt = emitir_jwt("cli-001")
-    id_ref = client.invocar("consultar_cuentas_tool", {"jwt_usuario": jwt})["cuentas"][0]["id_ref"]
-    pid = client.invocar(
-        "preparar_pago_tool",
-        {
-            "jwt_usuario": jwt,
-            "id_ref": id_ref,
-            "beneficiario": "0099-8877-6655-4321",
-            "importe": "200.00",
-            "moneda": "PEN",
-        },
-    )["payment_id"]
-    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    dc = client.autorizacion_pagos.ultimo_device_code
-    client.autorizacion_pagos._bindings[dc]["paymentId"] = "pay_otro"
-    client.autorizacion_pagos.aprobar(dc)
+    pid = _preparar(client, jwt)
     r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r["resultado"] == "pago_no_autorizado"
-    assert client._core._pagos_ejecutados == 0
-    for fuga in ("url", "token", "creditorAccountHash", "beneficiario"):
-        assert fuga not in r
+    assert r["resultado"] == "pago_realizado"
+    assert "url" not in r
+    assert client._core._pagos_ejecutados == 1

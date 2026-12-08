@@ -13,7 +13,7 @@ Orden fijo (specs/019-pago-transferencia-stepup/data-model.md §4):
   8. auditar `pago_preparado` (sin PII: nunca URL, importe, beneficiario ni número)
   9. devolver `ResumenPago` + `payment_id`
 
-NO ejecuta el pago: eso ocurre en `confirmar_pago` tras la autorización step-up aprobada.
+NO ejecuta el pago: eso ocurre en `confirmar_pago` (captura directa de la reserva, [029]).
 
 ⚠️ SEC-004 [019]: beneficiario y concepto son dato no confiable (Principio VI); se enmascaran/sanean y
 nunca se interpretan como instrucción. El número del origen jamás sale del MCP.
@@ -33,7 +33,7 @@ from src.mcp_cuentas.clients.core_cuentas import (
 )
 from src.mcp_cuentas.models_pago import ResumenPago, enmascarar, sanear_concepto
 from src.shared import auditoria
-from src.shared.identificadores import derivar_hash_beneficiario, normalizar_numero
+from src.shared.identificadores import normalizar_numero
 from src.shared.seguridad.contexto import ContextoInvalido
 from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
 from src.shared.tokenizacion_cliente import (
@@ -171,11 +171,10 @@ def preparar_pago(
         )
         return RespuestaPreparar(resultado="datos_invalidos")
 
-    # 6. [020] Registrar la reserva en el core ANTES de autorizar (fuente de verdad durable + validación
-    # de fondos, sin hold). Comparte el payment_id con el intent (clave de idempotencia). Fondos
-    # insuficientes ⇒ fondos_insuficientes SIN iniciar step-up (INV-020-4); caída ⇒ error_origen.
+    # 6. [020] Registrar la reserva en el core (fuente de verdad durable + validación de fondos, sin
+    # hold). Comparte el payment_id con el intent (clave de idempotencia). Fondos insuficientes ⇒
+    # fondos_insuficientes (INV-020-4); caída ⇒ error_origen. [029] Sin step-up posterior.
     payment_id = almacen.generador_id()
-    beneficiario_hash = derivar_hash_beneficiario(beneficiario_limpio)
     try:
         reserva_ref = core.registrar(
             jwt_usuario=jwt_usuario,  # type: ignore[arg-type]
@@ -219,7 +218,6 @@ def preparar_pago(
         concepto=sanear_concepto(concepto),
         ahora=ahora,
         payment_id=payment_id,
-        beneficiario_hash=beneficiario_hash,
         reserva_ref=reserva_ref,
     )
 

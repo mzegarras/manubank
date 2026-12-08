@@ -43,17 +43,15 @@ def enmascarar(valor: str) -> str:
 
 
 class EstadoIntent(str, Enum):
-    """Máquina de estados del intent de pago (data-model §2)."""
+    """Máquina de estados del intent de pago (specs/029 data-model §2).
 
-    pendiente = "pendiente"  # preparado, aún sin iniciar autorización
-    autorizando = "autorizando"  # Device Grant iniciado; a la espera de aprobación
-    aprobado = "aprobado"  # el AS aprobó; token de transacción obtenido
+    [029] Retirado el step-up: no hay autorización out-of-band, así que no existen estados intermedios
+    de autorización. `confirmar_pago` captura directo desde `pendiente`.
+    """
+
+    pendiente = "pendiente"  # preparado, aún sin confirmar
     ejecutado = "ejecutado"  # pago aplicado en el core (folio fijado)
-    rechazado = "rechazado"  # el AS rechazó la autorización
-    expirado = "expirado"  # la autorización/intent expiró antes de aprobarse
-    no_autorizado = (
-        "no_autorizado"  # [020] el binding del token no coincide con el intento (SEC-015)
-    )
+    expirado = "expirado"  # el intento/reserva expiró por TTL antes de confirmarse
 
 
 class ResumenPago(BaseModel):

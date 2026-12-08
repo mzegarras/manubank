@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Publicado
+**Status**: Retirado por 029 (el AS de step-up Device-Grant/node-oidc-provider se eliminó por completo)
 
 **Input**: User description: "Autorización fuerte de pago (step-up) con Device Authorization Grant real
 (RFC 8628) + Rich Authorization Requests (RFC 9396), reemplazando el authorization server FAKE del demo

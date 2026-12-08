@@ -98,9 +98,9 @@ def construir_agente(
         construir_tool_movimientos_cuenta(cliente_cuentas, jwt_usuario=jwt_usuario),
         construir_tool_movimientos_tarjeta(cliente_tarjetas, jwt_usuario=jwt_usuario),
         # [019] Pago/transferencia (operación con efecto): preparar + confirmar, servidas por el MCP de
-        # cuentas. `confirmar_pago` conduce la autorización step-up en el cliente (URL fuera del LLM).
+        # cuentas. [029] `confirmar_pago` captura directo (step-up retirado); wrapper de routing puro.
         construir_tool_preparar_pago(cliente_cuentas, jwt_usuario=jwt_usuario),
-        construir_tool_confirmar_pago(cliente_cuentas, jwt_usuario=jwt_usuario, config=config),
+        construir_tool_confirmar_pago(cliente_cuentas, jwt_usuario=jwt_usuario),
     ]
 
     # [013] Reclamos: tres tools (preparar/presentar/consultar) servidas por el MCP de reclamos. Con

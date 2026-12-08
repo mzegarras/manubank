@@ -71,11 +71,10 @@ class Servicio:
                 expira_en=expira.isoformat(),
             )
 
-    def capturar(self, *, sub: str, payment_id: str, token_transaccion: str) -> str:
+    def capturar(self, *, sub: str, payment_id: str) -> str:
         """Captura por `payment_id` con la instrucción guardada (INV-C7). Idempotente (INV-C6); revalida
-        fondos (INV-C9); aplica expiración perezosa (INV-C8); exige token no vacío (INV-C10)."""
-        if not token_transaccion:
-            raise OperacionInvalida("falta el token de transacción", codigo=400)
+        fondos (INV-C9); aplica expiración perezosa (INV-C8). [029] Sin token de step-up (retirado).
+        """
         with self._repo.lock:
             reserva = self._repo.obtener_reserva(payment_id)
             if reserva is None or reserva["sub"] != sub:
