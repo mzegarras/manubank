@@ -778,6 +778,15 @@ server de pago corre **fake** (`AutorizacionStepUpFake`) para no exigir la casca
 preview; la integración viva (RAR + device-flow contra Keycloak 26.8) queda como seguimiento. Mismo
 entorno de prueba y misma remediación (fijar a GA + Client Policies anti-escalada de scope).
 
+**Nota aditiva [024] — `024-pago-device-grant-real` (CIERRE PARCIAL)**: el step-up del pago deja de
+depender de features preview de Keycloak para **Device Grant + RAR**. Se introduce un **AS de step-up
+dedicado del borde** (`pago-stepup-as`, node-oidc-provider) que soporta Device Authorization Grant (RFC
+8628) + Rich Authorization Requests (RFC 9396) **de forma nativa (estable)**: emite el access token JWT
+con `authorization_details` que el MCP reverifica (binding), **sin** tocar Keycloak ni los flags preview
+para esta pieza. Keycloak sigue usándose para identidad/OBO, así que la **otra** parte de SEC-013 (la
+delegación OBO con `act`/parameterized-scopes de `[018]`) **permanece ABIERTA**. Esta feature **no** la
+cierra; registra en su lugar **SEC-018** (el AS de step-up del demo no está endurecido).
+
 ---
 
 ## Nota [014] — Revisión de la feature de cliente singleton/resiliencia (sin brecha nueva)
@@ -872,6 +881,34 @@ una vez resuelta la cascada de audiencias por-cliente de Keycloak (dependiente d
 **Detección / verificación**: `docker-compose.yml` (core-cuentas sin `MANUBANK_APP_TOKEN_AUDIENCE`;
 mcp-cuentas sin `MANUBANK_CORE_OBO`). El rechazo resource-server del core está cubierto por
 `tests/contract/test_core_resource_server.py` (aud ajena ⇒ 401, scope insuficiente ⇒ 403).
+
+## SEC-018 — AS de step-up de pago del demo sin endurecer (TLS self-signed, login/consentimiento mínimo)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-08
+- **Feature / módulo**: `024-pago-device-grant-real`
+- **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012: superficie de prueba sin endurecer).
+
+**Descripción**: El AS de step-up (`pago-stepup-as`, node-oidc-provider) que autoriza los pagos usa, en el
+demo, un **certificado TLS self-signed** para `auth.manubank.test`, un **usuario/consentimiento mínimo**
+local, un issuer servido en dev y claves (cookie/JWKS) efímeras o de prueba. El puerto (`9005`) se publica
+al host para que el navegador abra la URL de verificación.
+
+**Impacto**: El navegador avisa del certificado; el login no es un IdP real (no hay MFA, políticas de
+credencial, ni endurecimiento). Solo entorno de prueba. **No** debilita el binding verificado por el banco
+(SEC-015 sigue cerrada: el MCP reverifica `authorization_details` offline), ni expone servicios internos:
+el AS es de borde, no es target del gateway y el MCP sigue sin puerto de host (polling saliente).
+
+**Condición de uso**: Aceptable en demo/local. En producción: cert emitido por CA de confianza, login
+federado al IdP corporativo (SSO) o endurecido con MFA/políticas, JWKS persistentes, y endurecimiento del
+puerto expuesto (clase SEC-006/SEC-012).
+
+**Remediación comprometida**: TLS real + federación/endurecimiento del login del AS; cierre conjunto con el
+endurecimiento del borde (SEC-006/SEC-012).
+
+**Detección / verificación**: revisión de `pago-stepup-as/` (cert self-signed en `tls/`, usuario demo en
+`server.js`) y del `docker-compose.yml` (`pago-stepup-as` con puerto de host y TLS self-signed).
 
 ---
 

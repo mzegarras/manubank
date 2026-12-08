@@ -69,3 +69,19 @@ def test_puerto_mcp_3000():
 def test_modo_stateless():
     # [014] Sin gestión de Mcp-Session-Id → sin 404 al reiniciar el gateway; escalable sin estado.
     assert _cargar()["mcp"]["statefulMode"] == "stateless"
+
+
+def test_inv_024_6_as_stepup_no_es_target_ni_mcp_expone_puerto():
+    """[024] El AS de step-up es un AS de borde, NO una capacidad del agente: no es target del
+    gateway. Y el MCP de cuentas sigue sin puerto de host (polling saliente, sin callback)."""
+    mcp = _cargar()["mcp"]
+    nombres = {t["name"] for t in mcp["targets"]}
+    assert "pago-stepup-as" not in nombres
+    for t in mcp["targets"]:
+        assert "stepup" not in t["mcp"]["host"].lower()
+    compose = yaml.safe_load(
+        (_CONFIG.resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    )
+    assert (
+        "ports" not in compose["services"]["mcp-cuentas"]
+    ), "mcp-cuentas no debe exponer puerto de host (Principio X)"

@@ -227,8 +227,18 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger (sin el agente todavía):
-docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
+# 0) [024] Prerrequisito del AS de step-up de pago (solo para transferencias; una vez):
+#    Genera el cert TLS self-signed (SEC-018) y declara el host de verificación para el navegador.
+./pago-stepup-as/tls/gen-cert.sh
+echo "127.0.0.1  auth.manubank.test" | sudo tee -a /etc/hosts   # si no lo tienes ya
+
+# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger + el AS de step-up:
+docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger pago-stepup-as
+#    [024] pago-stepup-as es el authorization server REAL del step-up de pago (Node + node-oidc-provider:
+#     Device Grant RFC 8628 + RAR RFC 9396). Servicio de BORDE expuesto al navegador por TLS en :9005
+#     (https://auth.manubank.test:9005), NO target del gateway (Principio X); el MCP lo sondea de salida.
+#     Keycloak NO se toca. Emite el token con authorization_details que el MCP reverifica (binding, SEC-015).
+#     ⚠️ scaffold no validado en vivo: la 1ª corrida puede requerir ajustar server.js (ver pago-stepup-as/README).
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
 #     consulta por la red privada manubank-core (MANUBANK_CORE_FAKE=false), sin puerto de host ni target del
 #     gateway (Principio X). La BD se siembra sola al primer arranque y persiste en un volumen. El tramo
@@ -251,14 +261,15 @@ export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-
 #    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
-#    [022] Pago/transferencia (operación con efecto + autorización step-up por URL). El agente YA ejecuta
-#    transferencias (se retiró la restricción de solo lectura del prompt) y los scopes OBO de pago
-#    (cuentas:pagos:preparar/confirmar) vienen provisionados en el realm y el gateway: no requiere config
-#    extra. El agente prepara el pago (reserva en el core), resume origen/beneficiario ENMASCARADOS e
-#    importe y PIDE CONFIRMACIÓN explícita; al confirmar, el CLIENTE (no el LLM) abre una URL de
-#    autorización (en el demo el authorization server de pago es FAKE; MANUBANK_PAGO_AS_URL vacío),
-#    validada contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS (demo: manubank.test), y sondea hasta aprobar. El
-#    pago solo se ejecuta tras la aprobación (gate del Principio VIII). Requiere TTY (-it) para el [s/N]:
+#    [022]/[024] Pago/transferencia (operación con efecto + autorización step-up REAL). El agente prepara el
+#    pago (reserva en el core), resume origen/beneficiario ENMASCARADOS e importe y PIDE CONFIRMACIÓN
+#    explícita; al confirmar, el CLIENTE (no el LLM) valida y abre la URL de autorización
+#    (https://auth.manubank.test:9005, validada contra MANUBANK_PAGO_DOMINIOS_PERMITIDOS=manubank.test). [024]
+#    Con pago-stepup-as levantado (paso 0/1), autorizas DE VERDAD en el navegador (acepta el cert self-signed,
+#    SEC-018): inicias sesión (usuario demo), ves el detalle del pago y Apruebas; el MCP sondea y captura en
+#    el core. El token lleva authorization_details que el MCP reverifica (binding). El pago solo se ejecuta
+#    tras la aprobación (gate del Principio VIII). Si NO levantas pago-stepup-as, deja MANUBANK_PAGO_AS_URL
+#    vacío y se usa el AS fake. Requiere TTY (-it) para el [s/N]:
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo"
 
 # 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).

@@ -72,3 +72,13 @@ def test_fail_closed_token_ilegible():
 def test_fail_closed_sin_authorization_details():
     tok = _jwt.encode({"otra": "cosa"}, "k", algorithm="HS256")
     assert _coincide(tok) is False
+
+
+def test_inv_024_2_forma_token_del_as_real_coincide():
+    """[024] El AS de step-up real (node-oidc-provider) emite el `authorization_details` con el campo
+    extra `creditorAccount.masked` (para mostrar). `binding_coincide` DEBE seguir coincidiendo: compara
+    solo paymentId/importe/moneda/hash e ignora `masked` (no es parte del binding).
+    """
+    detalle = _detalle()
+    detalle["creditorAccount"] = {"masked": "*** 4321"}  # campo extra que emite el AS real
+    assert _coincide(_token(detalle)) is True

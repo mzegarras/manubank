@@ -64,17 +64,18 @@ services:
       # [018] Audiencia resource-server de ESTE MCP: el token delegado (canje OBO) debe traerla.
       MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-cuentas
       # [019] Pago/transferencia con autorización step-up. Allowlist de la URL de autorización
-      # (anti open-redirect; el AS fake del demo usa 'manubank.test'). MANUBANK_PAGO_AS_URL vacío ⇒
-      # authorization server FAKE (demo), coherente con el canje MCP→vault fake de [018]; fijarla a la
-      # URL del realm de Keycloak habilita el Device Authorization Grant real (seguimiento, SEC-013).
+      # (anti open-redirect; https-only). [024] MANUBANK_PAGO_AS_URL apunta al AS de step-up REAL
+      # (node-oidc-provider, Device Grant + RAR) por su alias de red `auth.manubank.test` (la MISMA URL
+      # que abre el navegador, research D3). Vacío ⇒ AS FAKE (lo usan las pruebas offline).
       MANUBANK_PAGO_DOMINIOS_PERMITIDOS: ${MANUBANK_PAGO_DOMINIOS_PERMITIDOS:-manubank.test}
-      MANUBANK_PAGO_AS_URL: ${MANUBANK_PAGO_AS_URL:-}
+      MANUBANK_PAGO_AS_URL: ${MANUBANK_PAGO_AS_URL:-https://auth.manubank.test:9005}
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna), el vault (vault) y el
-    # core (manubank-core, [021]).
+    # core (manubank-core, [021]). El polling del step-up es SALIENTE (sin callback entrante, [024]).
     depends_on:
       - tokenizacion
       - core-cuentas
+      - pago-stepup-as
     networks:
       - manubank-interna
       - manubank-vault
@@ -334,6 +335,29 @@ services:
       - manubank-vault
       # [021] También en manubank-core para que el core verifique el JWT contra el JWKS del realm.
       - manubank-core
+
+  # [024] AS de step-up de pago (node-oidc-provider): Device Authorization Grant + RAR reales. Servicio de
+  # BORDE —como keycloak— pero SOLO para el step-up del pago; NO reemplaza a keycloak y NO es target del
+  # gateway (Principio X). Alcanzable por el NAVEGADOR del host (puerto 9005, TLS self-signed SEC-018) y por
+  # el POLLING SALIENTE del MCP vía el alias de red `auth.manubank.test` en manubank-interna (misma URL que
+  # ve el navegador, research D3). Keycloak queda intacto. ⚠️ scaffold no validado en vivo (ver README).
+  pago-stepup-as:
+    build:
+      context: ./pago-stepup-as
+      dockerfile: docker/Dockerfile
+    environment:
+      MANUBANK_STEPUP_ISSUER: ${MANUBANK_STEPUP_ISSUER:-https://auth.manubank.test:9005}
+      MANUBANK_STEPUP_CLIENT_ID: mcp-cuentas
+      MANUBANK_STEPUP_PORT: "9005"
+      MANUBANK_STEPUP_DEMO_PASS: ${MANUBANK_STEPUP_DEMO_PASS:-demo}
+    ports:
+      # Publicado al host SOLO para que el navegador del cliente abra la URL de verificación (SEC-018).
+      - "9005:9005"
+    networks:
+      manubank-interna:
+        # El MCP (en manubank-interna) sondea https://auth.manubank.test:9005 por este alias.
+        aliases:
+          - auth.manubank.test
 
 networks:
   manubank-borde:
