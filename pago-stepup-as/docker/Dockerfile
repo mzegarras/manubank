@@ -8,6 +8,7 @@ COPY package.json ./
 RUN npm install --omit=dev
 
 COPY server.js ./
+COPY federacion.js ./
 COPY tls ./tls
 
 EXPOSE 9005

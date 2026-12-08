@@ -33,6 +33,10 @@ const PORT = Number(process.env.MANUBANK_STEPUP_PORT || 9005);
 // [025] SIN usuario local: la autenticación se FEDERA a Keycloak (SSO). La identidad del autorizador
 // (sub) la emite Keycloak y el MCP exige que coincida con el dueño del pago.
 
+// [025/024] `authorization_details` del pago, por `device_code`: lo captura un middleware en el device
+// endpoint (node-oidc-provider reserva ese param ahí) y lo reinyecta `extraTokenClaims` en el token.
+const rarPorDevice = new Map();
+
 const configuration = {
   // Rutas estilo Keycloak: así `AutorizacionStepUpHttp` (rutas hardcodeadas) y `binding.py` NO cambian.
   routes: {
@@ -53,29 +57,15 @@ const configuration = {
   ],
 
   features: {
+    // [025] Desactivar las interacciones de desarrollo de node-oidc-provider: si no, anulan nuestras
+    // rutas custom (login federado a Keycloak + consentimiento). Con esto, interactions.url toma efecto.
+    devInteractions: { enabled: false },
     deviceFlow: { enabled: true },
-    // RFC 9396: tipo `payment_initiation`. `validate` rechaza formas inesperadas (defensa); los campos
-    // se CONSERVAN tal cual para que el MCP los reverifique.
-    richAuthorizationRequests: {
-      enabled: true,
-      types: {
-        payment_initiation: {
-          validate(ctx, detail /*, client */) {
-            const amt = detail?.instructedAmount;
-            if (
-              detail?.type !== "payment_initiation" ||
-              typeof detail?.paymentId !== "string" ||
-              typeof detail?.creditorAccountHash !== "string" ||
-              !amt ||
-              typeof amt.amount !== "string" ||
-              typeof amt.currency !== "string"
-            ) {
-              throw new errors.InvalidRequest("authorization_details payment_initiation inválido");
-            }
-          },
-        },
-      },
-    },
+    // [025/024] NOTA: node-oidc-provider NO soporta RAR (authorization_details) en el device endpoint
+    // ("unsupported at the device_authorization_endpoint"). Workaround: NO usamos su feature RAR; el MCP
+    // envía `authorization_details` como param libre (ver `extraParams` abajo), el provider lo guarda en
+    // los params del DeviceCode y lo inyectamos como claim del token en `extraTokenClaims`. Así
+    // `AutorizacionStepUpHttp`/`binding.py` no cambian.
     // JWT access token: node-oidc-provider devuelve JWT AT configurando un resource server.
     resourceIndicators: {
       enabled: true,
@@ -97,11 +87,19 @@ const configuration = {
     },
   },
 
-  // RIESGO (el más importante): asegurar que el `authorization_details` concedido quede como CLAIM del
-  // JWT access token, que es de donde `binding.py` lo lee. Se copia defensivamente desde el token/grant.
-  extraTokenClaims(ctx, token) {
-    const rar = token.rar || token.authorizationDetails || token.claims?.authorization_details;
-    return rar ? { authorization_details: rar } : undefined;
+  // [025/024] Inyecta el `authorization_details` como CLAIM del JWT access token (de donde `binding.py`
+  // lo lee). node-oidc-provider RESERVA y rechaza ese param en el device endpoint, así que NO llega por
+  // el provider: un middleware lo intercepta y lo guarda en `rarPorDevice[device_code]` (ver abajo). Aquí
+  // se recupera por el `device_code` del canje device_code→token.
+  extraTokenClaims(ctx) {
+    const dc = ctx?.oidc?.params?.device_code || ctx?.oidc?.entities?.DeviceCode?.jti;
+    const crudo = dc ? rarPorDevice.get(dc) : undefined;
+    if (!crudo) return undefined;
+    try {
+      return { authorization_details: typeof crudo === "string" ? JSON.parse(crudo) : crudo };
+    } catch {
+      return undefined;
+    }
   },
 
   // Dónde se resuelve la interacción (login + consentimiento).
@@ -218,6 +216,38 @@ app.post("/interaction/:uid/abort", async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+// [025/024] Middleware del device endpoint: node-oidc-provider RECHAZA el param reservado
+// `authorization_details` ahí. Lo quitamos ANTES del provider (de req.body y del raw body que el provider
+// re-parsea) y capturamos el `device_code` de la respuesta para correlacionar el detalle del pago, que
+// luego `extraTokenClaims` reinyecta en el token. Así `AutorizacionStepUpHttp`/`binding.py` no cambian.
+const RUTA_DEVICE = "/protocol/openid-connect/auth/device";
+app.use((req, res, next) => {
+  if (req.method !== "POST" || req.path !== RUTA_DEVICE || !req.body?.authorization_details) {
+    return next();
+  }
+  const detalle = req.body.authorization_details;
+  delete req.body.authorization_details; // que el provider no lo vea (lo reserva y rechaza)
+  // Captura el `device_code` de la respuesta JSON del provider para correlacionar el detalle del pago.
+  const chunks = [];
+  const _write = res.write.bind(res);
+  const _end = res.end.bind(res);
+  res.write = (c, ...a) => {
+    if (c) chunks.push(Buffer.from(c));
+    return _write(c, ...a);
+  };
+  res.end = (c, ...a) => {
+    if (c) chunks.push(Buffer.from(c));
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      if (body.device_code) rarPorDevice.set(body.device_code, detalle);
+    } catch {
+      /* respuesta no-JSON (p. ej. error): nada que correlacionar */
+    }
+    return _end(c, ...a);
+  };
+  next();
 });
 
 app.use(provider.callback());

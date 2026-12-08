@@ -82,6 +82,9 @@ class Config:
     pago_poll_max_seg: float
     pago_intent_ttl_segundos: int
     pago_as_url: str | None
+    # [025] Verificación TLS del canal MCP→AS de step-up. Default True; el demo la desactiva porque el
+    # AS usa cert self-signed (SEC-018). Solo afecta la confianza del transporte, no la lógica.
+    pago_as_verify_tls: bool
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -175,4 +178,6 @@ def cargar_config() -> Config:
         pago_poll_max_seg=float(os.getenv("MANUBANK_PAGO_POLL_MAX_SEG", "300")),
         pago_intent_ttl_segundos=int(os.getenv("MANUBANK_PAGO_INTENT_TTL_SEGUNDOS", "600")),
         pago_as_url=(os.getenv("MANUBANK_PAGO_AS_URL") or None),
+        pago_as_verify_tls=os.getenv("MANUBANK_PAGO_AS_VERIFY_TLS", "true").lower()
+        in ("1", "true", "yes"),
     )

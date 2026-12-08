@@ -102,7 +102,11 @@ _tokenizador = _construir_tokenizador()
 # autorización step-up (Device Grant). Con `pago_as_url` → real contra Keycloak; si no, fake (demo).
 _almacen_pagos = AlmacenIntentsEnMemoria(ttl_segundos=_config.pago_intent_ttl_segundos)
 _autorizacion = (
-    AutorizacionStepUpHttp(_config.pago_as_url, client_id=_config.oidc_client_id)
+    AutorizacionStepUpHttp(
+        _config.pago_as_url,
+        client_id=_config.oidc_client_id,
+        verify_tls=_config.pago_as_verify_tls,
+    )
     if _config.pago_as_url
     else AutorizacionStepUpFake()
 )

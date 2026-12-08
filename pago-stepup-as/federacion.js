@@ -7,8 +7,10 @@
 
 import { Issuer, generators } from "openid-client";
 
-const BACK = process.env.MANUBANK_STEPUP_OIDC_ISSUER || "http://keycloak:8080/realms/manubank"; // backchannel (= iss central)
-const BROWSER = process.env.MANUBANK_STEPUP_OIDC_BROWSER_BASE || "http://localhost:8081/realms/manubank"; // frontchannel
+// [025] Una sola URL para navegador Y backchannel: `KC_HOSTNAME` de Keycloak (keycloak:8080). El
+// navegador la resuelve vía /etc/hosts (127.0.0.1 keycloak) + puerto 8080 publicado; los contenedores por
+// red. Así TODO el flujo (authorize + login-actions + callback) es consistente y el `iss` no cambia (D3).
+const ISS = process.env.MANUBANK_STEPUP_OIDC_ISSUER || "http://keycloak:8080/realms/manubank";
 const CLIENT_ID = process.env.MANUBANK_STEPUP_OIDC_CLIENT_ID || "stepup-as";
 const CLIENT_SECRET = process.env.MANUBANK_STEPUP_OIDC_CLIENT_SECRET || "secreto-stepup-as-prueba";
 const REDIRECT_URI =
@@ -17,8 +19,7 @@ const REDIRECT_URI =
 let _client;
 async function cliente() {
   if (!_client) {
-    // Discovery por backchannel: el `iss` que valida openid-client es el central (keycloak:8080).
-    const issuer = await Issuer.discover(BACK);
+    const issuer = await Issuer.discover(ISS);
     _client = new issuer.Client({
       client_id: CLIENT_ID,
       client_secret: CLIENT_SECRET,
@@ -33,16 +34,11 @@ export function nonceState() {
   return { state: generators.state(), nonce: generators.nonce() };
 }
 
-// URL de autorización para el NAVEGADOR. RIESGO D3: se reescribe el host al frontchannel (localhost:8081)
-// conservando path y query; el canje posterior usa el backchannel interno.
+// URL de autorización: tal cual la emite el discovery (keycloak:8080). El navegador la resuelve por
+// /etc/hosts (127.0.0.1 keycloak) + puerto 8080 publicado; así TODO el flujo usa el mismo host.
 export async function urlAutorizacion({ state, nonce }) {
   const c = await cliente();
-  const url = c.authorizationUrl({ scope: "openid", state, nonce });
-  const u = new URL(url);
-  const b = new URL(BROWSER);
-  u.protocol = b.protocol;
-  u.host = b.host;
-  return u.toString();
+  return c.authorizationUrl({ scope: "openid", state, nonce });
 }
 
 // Canjea el `code` por tokens (BACKCHANNEL) y devuelve el `sub` del usuario autenticado en Keycloak.

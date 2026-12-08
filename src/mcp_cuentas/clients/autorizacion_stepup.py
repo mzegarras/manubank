@@ -81,11 +81,19 @@ class AutorizacionStepUpHttp:
     """Device Grant real contra Keycloak (device-authorization + token poll). Sin callback entrante."""
 
     def __init__(
-        self, base_url: str, *, client_id: str | None = None, timeout: float = 5.0
+        self,
+        base_url: str,
+        *,
+        client_id: str | None = None,
+        timeout: float = 5.0,
+        verify_tls: bool = True,
     ) -> None:
         self._base = base_url.rstrip("/")
         self._client_id = client_id
         self._timeout = timeout
+        # [025] Verificación TLS del canal MCP→AS. Default True. En el demo el AS usa cert self-signed
+        # (SEC-018) y se puede desactivar por config; NO cambia la lógica del step-up, solo la confianza.
+        self._verify_tls = verify_tls
 
     def iniciar(
         self,
@@ -124,6 +132,7 @@ class AutorizacionStepUpHttp:
                     "authorization_details": detalles,
                 },
                 timeout=self._timeout,
+                verify=self._verify_tls,
             )
             resp.raise_for_status()
             datos = resp.json()
@@ -146,6 +155,7 @@ class AutorizacionStepUpHttp:
                     "device_code": device_code,
                 },
                 timeout=self._timeout,
+                verify=self._verify_tls,
             )
             datos = resp.json()
         except (httpx.HTTPError, ValueError) as exc:

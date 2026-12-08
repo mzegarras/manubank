@@ -227,18 +227,26 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 0) [024] Prerrequisito del AS de step-up de pago (solo para transferencias; una vez):
-#    Genera el cert TLS self-signed (SEC-018) y declara el host de verificación para el navegador.
+# 0) [024/025] Prerrequisitos del step-up de pago (solo para transferencias; una vez):
+#    (a) Cert TLS self-signed del AS (SEC-018). (b) DOS entradas en /etc/hosts que el NAVEGADOR debe
+#    resolver a 127.0.0.1: `auth.manubank.test` (URL de verificación del AS) y `keycloak` (páginas de
+#    login de Keycloak en la federación [025]; Keycloak usa KC_HOSTNAME=http://keycloak:8080 en sus
+#    enlaces, y el compose lo publica también en el host :8080 para que el navegador lo alcance).
 ./pago-stepup-as/tls/gen-cert.sh
 echo "127.0.0.1  auth.manubank.test" | sudo tee -a /etc/hosts   # si no lo tienes ya
+echo "127.0.0.1  keycloak"           | sudo tee -a /etc/hosts   # [025] para el login federado en el navegador
 
 # 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger + el AS de step-up:
 docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger pago-stepup-as
 #    [024] pago-stepup-as es el authorization server REAL del step-up de pago (Node + node-oidc-provider:
 #     Device Grant RFC 8628 + RAR RFC 9396). Servicio de BORDE expuesto al navegador por TLS en :9005
 #     (https://auth.manubank.test:9005), NO target del gateway (Principio X); el MCP lo sondea de salida.
-#     Keycloak NO se toca. Emite el token con authorization_details que el MCP reverifica (binding, SEC-015).
-#     ⚠️ scaffold no validado en vivo: la 1ª corrida puede requerir ajustar server.js (ver pago-stepup-as/README).
+#     Emite el token con authorization_details que el MCP reverifica (binding, SEC-015). [025] El login del
+#     AS se FEDERA a Keycloak (SSO): el usuario autoriza con su identidad real y el MCP exige que el `sub`
+#     del autorizador sea el dueño del pago (pago_no_autorizado si no).
+#     ⚠️ scaffold no validado del todo: la 1ª corrida puede requerir ajustes (ver pago-stepup-as/README).
+#    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
+#     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
 #     consulta por la red privada manubank-core (MANUBANK_CORE_FAKE=false), sin puerto de host ni target del
 #     gateway (Principio X). La BD se siembra sola al primer arranque y persiste en un volumen. El tramo
@@ -324,6 +332,20 @@ Para parar y limpiar: `docker compose down -v`.
 - **El REPL (`-i`) sale solo o da `the input device is not a TTY`.** El modo interactivo necesita una
   **terminal real**: usa `-it` y córrelo en una terminal nativa (no en un panel de ejecución del IDE
   ni por una tubería).
+- **`[025]` Al autorizar un pago, Keycloak dice "Client not found".** El realm se **importa solo al primer
+  arranque** de Keycloak. Si añadiste/cambiaste un cliente (p. ej. `stepup-as`) en
+  `keycloak/realms/manubank-realm.json` con Keycloak ya levantado, no lo ve. Recréalo para reimportar:
+  ```bash
+  docker compose up -d --force-recreate keycloak
+  ```
+  **OJO**: `start-dev` usa una BD en memoria efímera ⇒ al recrear **rotan las claves de firma** del realm
+  ⇒ tu `MANUBANK_DEMO_JWT` anterior deja de validar: **re-mínalo** (comando de arriba). Y como el gateway
+  hace fetch del JWKS al arrancar, si se cayó por el race: `docker compose up -d agentgateway`.
+- **`[025]` El navegador da `DNS_PROBE_FINISHED_NXDOMAIN` en `http://keycloak:8080/...` durante el login.**
+  Falta la entrada de `/etc/hosts`: `127.0.0.1  keycloak` (ver paso 0). Keycloak genera sus páginas de
+  login con `KC_HOSTNAME=http://keycloak:8080`; el navegador debe resolver ese host (el compose publica
+  `keycloak` también en el host `:8080`). Verifica: `curl -s -o /dev/null -w "%{http_code}\n"
+  http://keycloak:8080/realms/manubank/.well-known/openid-configuration` debe dar `200`.
 
 ### Validar la frontera sin Claude (opcional)
 
