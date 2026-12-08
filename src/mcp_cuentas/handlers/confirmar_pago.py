@@ -27,6 +27,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlparse
 
+from jwt import PyJWTError
+
 from src.mcp_cuentas.almacen_intents import AlmacenIntentsEnMemoria, IntentPago
 from src.mcp_cuentas.binding import binding_coincide
 from src.mcp_cuentas.clients.autorizacion_stepup import (
@@ -43,7 +45,7 @@ from src.mcp_cuentas.models_pago import Comprobante, EstadoIntent
 from src.shared import auditoria
 from src.shared.seguridad.contexto import ContextoInvalido
 from src.shared.seguridad.url_allowlist import validar_url_autorizacion
-from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma
+from src.shared.seguridad.verificacion import VerificadorJwt, VerificadorSinFirma, claims_de_token
 
 _OPERACION = "confirmar_pago"
 _CAPACIDAD = "cuentas:pagos:confirmar"
@@ -72,6 +74,21 @@ def _auditar(contexto, resultado, timestamp, *, referencia=None):
     )
 
 
+def identidad_autorizador_coincide(token_transaccion: str | None, sub_esperado: str) -> bool:
+    """[025] True solo si el `sub` del token de step-up (identidad REAL del autorizador, obtenida por la
+    federación del AS a Keycloak) coincide con el dueño del pago (`sub_esperado`). Fail-closed: token
+    ausente/ilegible o sin `sub` ⇒ False. La identidad no es un parámetro manipulable: proviene de la
+    autenticación del usuario en el IdP (Principio IV). Pura/determinista (testeable, INV-025-4)."""
+    if not token_transaccion:
+        return False
+    try:
+        claims = claims_de_token(token_transaccion)
+    except PyJWTError:
+        return False
+    sub = claims.get("sub")
+    return bool(sub) and sub == sub_esperado
+
+
 def _cerrar_reserva(core, jwt_usuario, payment_id) -> None:
     """[020] Cierra la reserva (best-effort): un fallo al cerrar no debe enmascarar el resultado."""
     try:
@@ -94,6 +111,14 @@ def _ejecutar(
         moneda=intent.moneda,
         beneficiario_hash=intent.beneficiario_hash,
     ):
+        intent.estado = EstadoIntent.no_autorizado
+        _cerrar_reserva(core, jwt_usuario, intent.payment_id)
+        _auditar(contexto, "pago_no_autorizado", timestamp)
+        return RespuestaConfirmar(resultado="pago_no_autorizado", payment_id=intent.payment_id)
+    # [025] Además del binding (qué se paga), verificar la IDENTIDAD de quien autoriza (quién paga): el
+    # `sub` del token de step-up —identidad real vía federación a Keycloak— DEBE ser el dueño del pago.
+    # Si no coincide ⇒ no se captura (fail-closed, INV-025-4). Sin estados nuevos: reusa pago_no_autorizado.
+    if not identidad_autorizador_coincide(intent.token_transaccion, contexto.sub):
         intent.estado = EstadoIntent.no_autorizado
         _cerrar_reserva(core, jwt_usuario, intent.payment_id)
         _auditar(contexto, "pago_no_autorizado", timestamp)

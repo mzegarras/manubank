@@ -17,6 +17,9 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import Provider, { errors } from "oidc-provider";
 
+// [025] Federación a Keycloak (SSO): la interacción de login delega en Keycloak (RP OIDC).
+import { nonceState, resolverSub, urlAutorizacion } from "./federacion.js";
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // La URL que ve el navegador Y la base que sondea el MCP deben ser LA MISMA (research D3): una sola URL
@@ -27,9 +30,8 @@ const ISSUER = process.env.MANUBANK_STEPUP_ISSUER || "https://auth.manubank.test
 const CLIENT_ID = process.env.MANUBANK_STEPUP_CLIENT_ID || "mcp-cuentas";
 const PORT = Number(process.env.MANUBANK_STEPUP_PORT || 9005);
 
-// Usuario demo mínimo (SEC-018: no es un IdP real). La identidad de usuario "de verdad" vive en Keycloak;
-// aquí solo se obtiene el consentimiento del step-up.
-const USUARIO_DEMO = { id: "cli-001", password: process.env.MANUBANK_STEPUP_DEMO_PASS || "demo" };
+// [025] SIN usuario local: la autenticación se FEDERA a Keycloak (SSO). La identidad del autorizador
+// (sub) la emite Keycloak y el MCP exige que coincida con el dueño del pago.
 
 const configuration = {
   // Rutas estilo Keycloak: así `AutorizacionStepUpHttp` (rutas hardcodeadas) y `binding.py` NO cambian.
@@ -109,8 +111,8 @@ const configuration = {
     },
   },
 
+  // [025] La cuenta la define Keycloak: `id` = `sub` recibido por la federación. `sub` del token = id.
   async findAccount(ctx, id) {
-    if (id !== USUARIO_DEMO.id) return undefined;
     return { accountId: id, async claims() { return { sub: id }; } };
   },
 
@@ -125,45 +127,66 @@ provider.proxy = true; // detrás de TLS/propxy del compose
 const app = express();
 app.use(express.urlencoded({ extended: false }));
 
-// --- Interacción: login + consentimiento (vistas mínimas, SEC-018) ---
+// [025] Correlación federación↔interacción (en memoria, demo). `pendientes[state] = {uid, nonce}` liga
+// el callback de Keycloak con la interacción; `resueltos[uid] = sub` guarda la identidad autenticada.
+// RIESGO: el callback (/federacion/callback) y la interacción (/interaction/:uid) comparten navegador;
+// la correlación por `state`→`uid` evita depender de la cookie de interacción en el callback.
+const pendientes = new Map();
+const resueltos = new Map();
+
+// --- Interacción: login FEDERADO a Keycloak + consentimiento (SEC-018 reducida: sin usuario local) ---
 app.get("/interaction/:uid", async (req, res, next) => {
   try {
     const details = await provider.interactionDetails(req, res);
-    const { prompt } = details;
-    // Extrae el detalle del pago (RAR) para mostrarlo en el consentimiento (FR-003).
+    const { prompt, uid } = details;
     const rar = details.params?.authorization_details;
     const pago = Array.isArray(rar) ? rar.find((d) => d.type === "payment_initiation") : undefined;
     const resumen = pago
       ? `Importe ${pago.instructedAmount.amount} ${pago.instructedAmount.currency} · Beneficiario ${pago.creditorAccount?.masked ?? "***"}`
       : "(sin detalle de pago)";
+
     if (prompt.name === "login") {
-      return res.send(_html(`
-        <h2>ManuBank — Autorización de pago</h2>
-        <p>${resumen}</p>
-        <form method="post" action="/interaction/${details.uid}/login">
-          <label>Usuario <input name="login" value="cli-001"></label>
-          <label>Clave <input name="password" type="password"></label>
-          <button type="submit">Entrar</button>
-        </form>`));
+      const sub = resueltos.get(uid);
+      if (sub) {
+        // [025] Vuelta de Keycloak: la identidad real autenticó ⇒ finaliza el login con ese `sub`.
+        resueltos.delete(uid);
+        return provider.interactionFinished(
+          req,
+          res,
+          { login: { accountId: sub } },
+          { mergeWithLastSubmission: false }
+        );
+      }
+      // Primera visita: redirige a Keycloak (SSO). No hay form local.
+      const { state, nonce } = nonceState();
+      pendientes.set(state, { uid, nonce });
+      const url = await urlAutorizacion({ state, nonce });
+      return res.redirect(url);
     }
-    // consent
-    return res.send(_html(`
+
+    // consent (la identidad ya está en la sesión = sub de Keycloak)
+    return res.send(
+      _html(`
       <h2>Confirmar autorización</h2>
       <p><strong>${resumen}</strong></p>
-      <form method="post" action="/interaction/${details.uid}/confirm"><button>Aprobar</button></form>
-      <form method="post" action="/interaction/${details.uid}/abort"><button>Rechazar</button></form>`));
+      <form method="post" action="/interaction/${uid}/confirm"><button>Aprobar</button></form>
+      <form method="post" action="/interaction/${uid}/abort"><button>Rechazar</button></form>`)
+    );
   } catch (err) {
     next(err);
   }
 });
 
-app.post("/interaction/:uid/login", async (req, res, next) => {
+// [025] Callback del brokering: Keycloak devuelve el `code`; el AS lo canja (backchannel) → `sub`.
+app.get("/federacion/callback", async (req, res, next) => {
   try {
-    if (req.body.login !== USUARIO_DEMO.id || req.body.password !== USUARIO_DEMO.password) {
-      return res.send(_html("<p>Credenciales inválidas.</p>"));
-    }
-    const result = { login: { accountId: USUARIO_DEMO.id } };
-    await provider.interactionFinished(req, res, result, { mergeWithLastSubmission: false });
+    const { state } = req.query;
+    const p = pendientes.get(state);
+    if (!p) return res.status(400).send(_html("<p>Estado de autorización no válido.</p>"));
+    pendientes.delete(state);
+    const sub = await resolverSub({ query: req.query, state, nonce: p.nonce });
+    resueltos.set(p.uid, sub);
+    return res.redirect(`/interaction/${p.uid}`); // vuelve a la interacción (cookie presente) a finalizar
   } catch (err) {
     next(err);
   }
@@ -172,7 +195,8 @@ app.post("/interaction/:uid/login", async (req, res, next) => {
 app.post("/interaction/:uid/confirm", async (req, res, next) => {
   try {
     const details = await provider.interactionDetails(req, res);
-    const grant = new provider.Grant({ accountId: USUARIO_DEMO.id, clientId: CLIENT_ID });
+    const accountId = details.session?.accountId; // = sub autenticado en Keycloak
+    const grant = new provider.Grant({ accountId, clientId: CLIENT_ID });
     grant.addOIDCScope("openid");
     // RIESGO: asociar el authorization_details concedido al grant puede requerir API específica de la
     // versión (p. ej. grant.addRar / details.params.authorization_details). Validar en vivo.
