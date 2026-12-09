@@ -223,8 +223,7 @@ class Servicio:
             # (c) identidad: el autorizador debe ser el dueño del pago (025).
             if claims.sub != reserva["sub"]:
                 _log.warning(
-                    "vuelta rechazada: el sub del autorizador NO es el dueño del pago "
-                    "(coincide=%s)",
+                    "vuelta rechazada: el sub del autorizador NO es el dueño del pago (coincide=%s)",
                     claims.sub == reserva["sub"],
                 )
                 self._repo.marcar_estado(payment_id, "cerrada")
