@@ -254,9 +254,8 @@ docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-
   redis agentgateway jaeger pagos-borde-app pagos-borde
 #    [030] `pagos-borde` (nginx, TLS :9007) + `pagos-borde-app` (FastAPI fino): reciben el navegador para la
 #     autorización fuerte del pago y relayan al core; exponen SOLO 2 rutas, NO son target del gateway, el MCP
-#     sigue sin puerto. Para el FLUJO VIVO en el navegador añade además a /etc/hosts (una vez):
-#       echo "127.0.0.1  pagos.manubank.test" | sudo tee -a /etc/hosts
-#       echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
+#     sigue sin puerto. Para abrir el enlace en el navegador hace falta además /etc/hosts (una vez) → ver el
+#     flujo 5 / "Probar el pago por enlace [030]" → C.1.
 #     ⚠️ Integración viva no validada (scaffold): sin la clave del cliente Keycloak, el core usa el AS fake.
 #    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
 #     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
