@@ -150,9 +150,10 @@ flowchart LR
     mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
     vault -. "[018] verifica token delegado (aud + scope) · fake en el demo" .-> keycloak
     cliente(["Cliente<br/>(navegador)"]) -- "[030] abre el enlace del pago (el modelo NUNCA lo ve)" --> borde
-    borde -- "[030] inicia autorización / vuelta" --> core
-    borde -. "[030] login fuerte (redirige)" .-> keycloak
-    core -. "[030] cliente OAuth: PAR + canje + verifica token (JWKS)<br/>binding state↔reserva · sub==dueño · acr · iss" .-> keycloak
+    borde -- "[030] inicia autorización / reenvía la vuelta (code,state,iss)" --> core
+    borde -. "[030] redirige el navegador a Keycloak" .-> cliente
+    cliente -. "[030] login fuerte + aprobación (auth-code)" .-> keycloak
+    core -. "[030] cliente OAuth: PAR + canje del código + verifica token (JWKS)<br/>binding state↔reserva · sub==dueño · acr · iss" .-> keycloak
     mcp_c -. "[030] sondea estado de la reserva (polling)" .-> core
 ```
 
