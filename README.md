@@ -124,7 +124,7 @@ flowchart LR
     end
 
     subgraph red_auth["Authorization server (borde + interna + vault · nunca target del gateway)"]
-        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP<br/>[030] AS del step-up de pago (Auth Code + PAR + PKCE)"]
+        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP<br/>[030] AS del step-up de pago: Auth Code (RFC 6749) + PAR (RFC 9126) + PKCE (RFC 7636) + iss (RFC 9207)"]
     end
 
     subgraph red_pagos["Borde de pagos [030] (nunca target del gateway)"]
@@ -144,17 +144,22 @@ flowchart LR
     mcp_t -- "tokeniza salida / resuelve id_ref" --> vault
     vault --> redis
     keycloak -. "emite/firma JWT de usuario (fuera de banda)" .-> agente
-    gw -. "[018] valida JWT de usuario (JWKS) + canje OBO (token endpoint)" .-> keycloak
+    gw -. "[018] valida JWT de usuario (JWKS) + canje OBO/token-exchange (RFC 8693)" .-> keycloak
     mcp_c -. "verifica JWT (JWKS, RS256)" .-> keycloak
     mcp_t -. "verifica JWT (JWKS, RS256)" .-> keycloak
     mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
     vault -. "[018] verifica token delegado (aud + scope) · fake en el demo" .-> keycloak
     cliente(["Cliente<br/>(navegador)"]) -- "[030] abre el enlace del pago (el modelo NUNCA lo ve)" --> borde
-    borde -- "[030] inicia autorización / reenvía la vuelta (code,state,iss)" --> core
-    borde -. "[030] redirige el navegador a Keycloak" .-> cliente
-    cliente -. "[030] login fuerte + aprobación (auth-code)" .-> keycloak
-    core -. "[030] cliente OAuth: PAR + canje del código + verifica token (JWKS)<br/>binding state↔reserva · sub==dueño · acr · iss" .-> keycloak
+    borde -- "[030] inicia autorización / reenvía la vuelta (code, state, iss · RFC 9207)" --> core
+    borde -. "[030] redirige el navegador a Keycloak (Authorization Code · RFC 6749)" .-> cliente
+    cliente -. "[030] login fuerte + aprobación (PKCE · RFC 7636)" .-> keycloak
+    core -. "[030] cliente OAuth: PAR (RFC 9126) + canje del código + verifica token JWT (RFC 9068)<br/>client-secret (prod: private_key_jwt · RFC 7523) · binding state↔reserva · sub==dueño · acr · iss (RFC 9207)" .-> keycloak
     mcp_c -. "[030] sondea estado de la reserva (polling)" .-> core
+
+    %% [030] Flujo de pago por enlace resaltado en naranja
+    classDef pago fill:#fff0dd,stroke:#d9480f,stroke-width:2px,color:#000;
+    class borde,cliente pago;
+    linkStyle 18,19,20,21,22,23 stroke:#d9480f,stroke-width:2px;
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
