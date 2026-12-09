@@ -100,7 +100,7 @@ Ver [`specs/012-descripciones-tools-mcp`](specs/012-descripciones-tools-mcp/spec
 ```mermaid
 flowchart LR
     subgraph zona_llm["Zona del LLM (solo ve resúmenes)"]
-        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta ·<br/>preparar_reclamo · presentar_reclamo · consultar_reclamos ·<br/>preparar_pago · confirmar_pago"]
+        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta ·<br/>preparar_reclamo · presentar_reclamo · consultar_reclamos ·<br/>preparar_pago · confirmar_pago<br/>[030] el wrapper de confirmar_pago hace el polling (reintenta hasta estado terminal);<br/>la URL del enlace vive en el cliente, NUNCA en el LLM"]
     end
 
     subgraph frontera["Frontera de confianza / egress único"]
@@ -154,7 +154,7 @@ flowchart LR
     borde -. "[030] redirige el navegador a Keycloak (Authorization Code · RFC 6749)" .-> cliente
     cliente -. "[030] login fuerte + aprobación (PKCE · RFC 7636)" .-> keycloak
     core -. "[030] cliente OAuth: PAR (RFC 9126) + canje del código + verifica token JWT (RFC 9068)<br/>client-secret (prod: private_key_jwt · RFC 7523) · binding state↔reserva · sub==dueño · acr · iss (RFC 9207)" .-> keycloak
-    mcp_c -. "[030] sondea estado de la reserva (polling)" .-> core
+    mcp_c -. "[030] lee el estado de la reserva (1 lectura por llamada; el loop lo hace la tool del agente)" .-> core
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
