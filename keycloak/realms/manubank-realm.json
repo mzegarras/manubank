@@ -443,7 +443,7 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "clientAuthenticatorType": "client-jwt",
-      "redirectUris": ["https://pagos.manubank.test/callback"],
+      "redirectUris": ["https://pagos.manubank.test:9007/callback"],
       "webOrigins": ["+"],
       "attributes": {
         "require.pushed.authorization.requests": "true",

@@ -53,9 +53,10 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
 - **Pago/transferencia** (`preparar_pago` / `confirmar_pago` → MCP de Cuentas, `[019]`): segunda
   **operación con efecto**. `preparar_pago` valida la cuenta **origen por `id_ref`**, enmascara origen y
   beneficiario, sanea el concepto, **registra la reserva** en el core (valida fondos, sin retener) y
-  devuelve un `payment_id`; `confirmar_pago` **captura directo** por `payment_id` (el core ejecuta con la
-  instrucción guardada). El `payment_id` del patrón de dos pasos es el **gate** del Principio VIII y la
-  clave de idempotencia (`payment_id→folio`, no duplica). El MCP sigue **sin puerto de host** (Principio X).
+  devuelve un `payment_id`; `confirmar_pago` conduce la **autorización fuerte por enlace** (`[030]`, ver
+  abajo) y el banco captura por `payment_id` (ejecuta con la instrucción guardada). El `payment_id` del
+  patrón de dos pasos es el **gate** del Principio VIII y la clave de idempotencia (`payment_id→folio`, no
+  duplica). El MCP sigue **sin puerto de host** (Principio X).
   Ver [`specs/019-pago-transferencia-stepup`](specs/019-pago-transferencia-stepup/spec.md) y
   [`specs/020-pago-reserva-y-vinculo`](specs/020-pago-reserva-y-vinculo/spec.md) (reserva/captura en el core).
 - **Step-up de pago retirado y re-introducido por enlace** (`[029]` → `[030]`): `029` retiró el step-up
@@ -293,7 +294,7 @@ docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 
 # 5) FLUJO — Pago/transferencia por enlace ([019]/[030], escritura con autorización FUERTE). El agente prepara
 #    (reserva en el core), muestra origen/beneficiario ENMASCARADOS + importe y pide confirmar; al confirmar,
-#    el CLIENTE (no el LLM) valida y muestra el ENLACE del borde (https://pagos.manubank.test/pagar/...); lo
+#    el CLIENTE (no el LLM) valida y muestra el ENLACE del borde (https://pagos.manubank.test:9007/pagar/...); lo
 #    abres, te autenticas con factor fuerte en Keycloak y apruebas; el banco verifica y captura; el agente da
 #    el folio. El borde ya está arriba (paso 1b); para abrir el enlace en el navegador añade las entradas de
 #    /etc/hosts (una vez). Detalle y pruebas por nivel: "Probar el pago por enlace [030]" más abajo.
@@ -376,7 +377,7 @@ echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 # tú> transfiere 500 soles a la cuenta 0099-8877-6655-4321, concepto alquiler
 #  → el agente prepara, muestra importe + beneficiario ENMASCARADO y pide confirmar;
-#  → al confirmar, el CLIENTE imprime el enlace https://pagos.manubank.test/pagar/<payment_id>
+#  → al confirmar, el CLIENTE imprime el enlace https://pagos.manubank.test:9007/pagar/<payment_id>
 #    (el modelo NUNCA lo ve); lo abres, inicias sesión en Keycloak con factor fuerte y apruebas;
 #  → el banco verifica (binding/sub/acr/iss/state) y captura; el agente informa el folio.
 ```

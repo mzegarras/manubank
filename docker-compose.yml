@@ -65,7 +65,7 @@ services:
       MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-cuentas
       # [019] Pago/transferencia (gate/idempotencia por payment_id). [030] Autorización fuerte por enlace:
       # el MCP emite el enlace del borde en `requiere_autorizacion` y sondea el estado de la reserva.
-      MANUBANK_PAGO_BORDE_URL: ${MANUBANK_PAGO_BORDE_URL:-https://pagos.manubank.test}
+      MANUBANK_PAGO_BORDE_URL: ${MANUBANK_PAGO_BORDE_URL:-https://pagos.manubank.test:9007}
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna), el vault (vault) y el
     # core (manubank-core, [021]).
