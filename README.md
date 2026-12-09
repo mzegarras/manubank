@@ -155,11 +155,6 @@ flowchart LR
     cliente -. "[030] login fuerte + aprobación (PKCE · RFC 7636)" .-> keycloak
     core -. "[030] cliente OAuth: PAR (RFC 9126) + canje del código + verifica token JWT (RFC 9068)<br/>client-secret (prod: private_key_jwt · RFC 7523) · binding state↔reserva · sub==dueño · acr · iss (RFC 9207)" .-> keycloak
     mcp_c -. "[030] sondea estado de la reserva (polling)" .-> core
-
-    %% [030] Flujo de pago por enlace resaltado en naranja
-    classDef pago fill:#fff0dd,stroke:#d9480f,stroke-width:2px,color:#000;
-    class borde,cliente pago;
-    linkStyle 18,19,20,21,22,23 stroke:#d9480f,stroke-width:2px;
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
