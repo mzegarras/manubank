@@ -407,6 +407,26 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   **SEC-018 cerrada por eliminación**; **SEC-016 sigue cerrada** (la instrucción se sigue registrando en el
   core). No viola la constitución (VIII se mantiene por el gate `payment_id`). Alcance solo `mcp-cuentas`; el
   MCP sigue sin puerto y Keycloak/OBO intactos. Detalle histórico en `specs/024`/`025` (marcados *Retirado*). `[029]`
+- **Autorización fuerte del pago por enlace (Auth Code + PAR + PKCE sobre Keycloak, banco como cliente OAuth)**
+  `[030]`: remedia SEC-019 re-introduciendo el segundo factor **sin** device flow ni node-oidc-provider. El
+  **core es el cliente OAuth**: `iniciar_autorizacion` genera `state`+`code_verifier`, hace **PAR** con
+  **private_key_jwt** y devuelve la `authorize_url`; `procesar_vuelta` resuelve el `state` (un solo uso),
+  verifica `iss` (RFC 9207), canjea el código (PKCE) y verifica el token **offline** (JWKS), y exige binding
+  (`state`↔reserva), `sub`==dueño (`025`) y `acr`≥exigido antes de **autorizar+capturar atómico**
+  (`src/core_cuentas/cliente_oidc.py` + `servicio.py` + columnas de correlación en `reservas`). Un **borde
+  fino** `src/pagos_borde/` tras **nginx** (TLS, **2 rutas**: `/pagar/{id}`, `/callback`) recibe el navegador y
+  **relaya** al core (sin secretos ni crypto); el core **no** publica puerto ni es target del gateway, el MCP
+  sigue **sin puerto**. **Keycloak NO soporta RAR nativo**, así que el detalle **no** viaja al AS: el binding
+  lo sostiene el banco (mapa `state`↔reserva) y el importe lo muestra la **página del banco** (residual
+  **SEC-021**). `confirmar_pago` vuelve a ser **pollable** (reaparecen `requiere_autorizacion`/`pago_pendiente`/
+  `pago_rechazado`): emite el enlace `{MANUBANK_PAGO_BORDE_URL}/pagar/{payment_id}` y sondea el **estado de la
+  reserva** en el core (GET nuevo); el wrapper del agente (`src/agent/autorizacion/interaccion_stepup.py` +
+  `shared/seguridad/url_allowlist.py`, revividos) intercepta el enlace (HTTPS+allowlist) — **nunca** al LLM.
+  Identidad: mismo realm emite JWT de usuario y token de step-up ⇒ `sub` coincide nativo (sin brokering de
+  `025`). **Cierra SEC-019, re-cierra SEC-015**; abre **SEC-020** (borde/nginx/TLS/clave) y **SEC-021** (`acr`
+  residual + AS no atestigua detalle). Suite **verde offline** con un **AS fake** (`ClienteOIDCFake`); la
+  integración viva (Keycloak PAR/private_key_jwt/acr + navegador + nginx) se **difiere al quickstart** (scaffold
+  no validado, como `024`/`025`). Alcance solo `mcp-cuentas`. `[030]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
@@ -463,19 +483,25 @@ la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
   clase SEC-006. Solo entorno de prueba; remediación junto con el mTLS de SEC-002/005.
 - **SEC-002 `[017]`**: remediación PARCIAL/en progreso — ver SEC-005; falta la política JWT de borde del
   gateway y el middleware de verificación del app-token en los MCP (seguimiento US2/US3).
-- **SEC-015 (CERRADA por `020` → REGRESADA por `029`, Alta)**: era el **binding** del step-up no verificado
-  a la vuelta; `020` lo verificaba offline antes de capturar. `029` **retiró el step-up** por completo, así
-  que la verificación de binding **desaparece** y la garantía se pierde (registrada en **SEC-019**). El gate
-  de confirmación por `payment_id` (Principio VIII) se conserva.
+- **SEC-015 (CERRADA por `020` → REGRESADA por `029` → RE-CERRADA por `030`, Alta)**: binding del step-up
+  verificado a la vuelta. `029` lo regresó al retirar el step-up; `030` lo **re-cierra** verificando el binding
+  en el **banco** (mapa `state`↔reserva + `sub`/`acr`/`iss`) antes de capturar
+  (`tests/unit/test_core_autorizacion.py`).
 - **SEC-016 (CERRADA por `020`, sigue cerrada tras `029`, Media)**: era la **instrucción de pago no
   registrada en el core** antes de ejecutar. `020` registra la reserva (valida fondos, sin hold) en
   `preparar` y captura por `payment_id` en `confirmar`; `029` **conserva** ese patrón (solo retiró el paso de
   autorización intermedio). Test `tests/integration/test_sec016_reserva.py`.
 - **SEC-018 (CERRADA por `029`, Media)**: era el AS de step-up del demo sin endurecer; `029` **eliminó** el
   AS del stack ⇒ la superficie ya no existe.
-- **SEC-019 (ABIERTA/Aceptada, Alta) `[029]`**: el pago pierde la **autorización fuerte out-of-band** al
-  retirar el step-up; `confirmar_pago` captura con un solo factor (confirmación + `payment_id`). Regresión
-  deliberada, solo entorno de prueba. Remediación: re-introducir step-up sin device-grant/node-oidc-provider.
+- **SEC-019 (CERRADA por `030`, Alta)**: era el pago sin **autorización fuerte out-of-band** tras `029`. `030`
+  la re-introduce por enlace (Auth Code + PAR + PKCE sobre Keycloak, banco como cliente OAuth), verificando
+  binding/identidad/`acr`/`iss`/un-solo-uso en el core antes de capturar.
+- **SEC-020 (ABIERTA/Aceptada, Media) `[030]`**: superficie del **borde de pagos** (2 rutas tras nginx) + TLS
+  self-signed del demo + clave del `private_key_jwt` del cliente del core. Clase SEC-006/SEC-012/SEC-018. Solo
+  prueba.
+- **SEC-021 (ABIERTA/Aceptada, Media) `[030]`**: el core **verifica `acr`** pero el IdP del demo da un solo
+  nivel (MFA real no probada en vivo; caso cubierto con doble); y el **AS no atestigua importe/beneficiario**
+  (Keycloak sin RAR): el binding lo sostiene el banco (`state`↔reserva). Reducción deliberada frente a RAR.
 
 ## Comandos
 

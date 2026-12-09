@@ -91,6 +91,11 @@ class CoreCuentasClient(Protocol):
         sin fondos retenidos no hay importe que devolver (INV-M-X*)."""
         ...
 
+    def estado_reserva(self, *, jwt_usuario: str, payment_id: str) -> dict | None:
+        """[030] Estado de la reserva para el *polling* del step-up: `{estado, folio?}` o `None` si
+        ajena/inexistente. `estado` ∈ registrada|capturada|cerrada|expirada."""
+        ...
+
 
 class CoreCuentasHttp:
     """Implementación real: llama al core por red privada.
@@ -262,6 +267,23 @@ class CoreCuentasHttp:
         except (httpx.HTTPError, ValueError) as exc:
             raise CoreNoDisponible(str(exc)) from exc
 
+    def estado_reserva(self, *, jwt_usuario: str, payment_id: str) -> dict | None:
+        # [030] GET del estado de la reserva (polling del step-up). 404 ⇒ None (ajena/inexistente).
+        try:
+            resp = self._cliente().get(
+                f"{self._base_url}/cuentas/pagos/reservas/{payment_id}",
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_CANCELAR)}"
+                },
+                timeout=self._timeout,
+            )
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise CoreNoDisponible(str(exc)) from exc
+
 
 class CoreCuentasFake:
     """Core en memoria para pruebas/demo. Particiona por `sub` del JWT (sin verificar firma)."""
@@ -388,6 +410,14 @@ class CoreCuentasFake:
         reserva = self._reservas.get(payment_id)
         if reserva is not None and reserva.estado == "registrada":
             reserva.estado = "cerrada"
+
+    def estado_reserva(self, *, jwt_usuario: str, payment_id: str) -> dict | None:
+        # [030] Estado para el polling del step-up. Las pruebas simulan la captura del banco ajustando
+        # `reserva.estado`/`folio` (el core real lo hace en la vuelta verificada).
+        reserva = self._reservas.get(payment_id)
+        if reserva is None:
+            return None
+        return {"estado": reserva.estado, "folio": reserva.folio}
 
     @staticmethod
     def _claims(jwt_usuario: str) -> dict:

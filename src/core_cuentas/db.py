@@ -48,9 +48,26 @@ CREATE TABLE IF NOT EXISTS reservas (
   reserva_ref   TEXT NOT NULL,
   folio         TEXT,
   creado_en     TEXT NOT NULL,
-  expira_en     TEXT NOT NULL
+  expira_en     TEXT NOT NULL,
+  -- [030] correlación OAuth del step-up por enlace (binding del lado del banco)
+  state           TEXT,
+  code_verifier   TEXT,
+  state_usado     INTEGER NOT NULL DEFAULT 0,
+  acr_exigido     TEXT,
+  autorizador_sub TEXT,
+  auth_expira_en  TEXT
 );
 """
+
+# [030] Columnas de correlación OAuth añadidas a `reservas` (migración idempotente para BD durable previa).
+_COLUMNAS_030 = (
+    ("state", "TEXT"),
+    ("code_verifier", "TEXT"),
+    ("state_usado", "INTEGER NOT NULL DEFAULT 0"),
+    ("acr_exigido", "TEXT"),
+    ("autorizador_sub", "TEXT"),
+    ("auth_expira_en", "TEXT"),
+)
 
 
 def ruta_db() -> str:
@@ -71,7 +88,16 @@ def conectar(path: str | None = None) -> sqlite3.Connection:
 
 def crear_esquema(con: sqlite3.Connection) -> None:
     con.executescript(ESQUEMA)
+    _migrar_reservas_030(con)
     con.commit()
+
+
+def _migrar_reservas_030(con: sqlite3.Connection) -> None:
+    """Añade las columnas `[030]` a una tabla `reservas` preexistente (BD durable), idempotente."""
+    existentes = {f["name"] for f in con.execute("PRAGMA table_info(reservas)").fetchall()}
+    for nombre, tipo in _COLUMNAS_030:
+        if nombre not in existentes:
+            con.execute(f"ALTER TABLE reservas ADD COLUMN {nombre} {tipo}")
 
 
 def esta_vacia(con: sqlite3.Connection) -> bool:

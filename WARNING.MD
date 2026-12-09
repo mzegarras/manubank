@@ -808,18 +808,23 @@ el LLM se **preserva** (sigue como argumento excluido del schema, ahora resuelto
 
 ## SEC-015 — Binding de autorización del pago registrado pero no verificado a la vuelta
 - **Severidad**: Alta
-- **Estado**: Cerrada por `020` → **REGRESADA por `029`** (el mecanismo que la cerraba fue retirado)
+- **Estado**: Cerrada por `020` → REGRESADA por `029` → **RE-CERRADA por `030`** (binding verificado a la
+  vuelta, ahora del lado del banco)
 - **Fecha de registro**: 2026-12-07
-- **Feature / módulo**: `019` (detectada) → `020` (remediada) → `029` (regresada); `src/mcp_cuentas`
+- **Feature / módulo**: `019` (detectada) → `020` (remediada) → `029` (regresada) → `030` (re-cerrada);
+  `src/mcp_cuentas`, `src/core_cuentas`
 - **Principio incumplido**: VIII (Operaciones con efecto) — el gate de autorización no era verificable
   extremo a extremo.
 
-**Nota [029] — REGRESIÓN**: `029` **retiró por completo** la autorización fuerte out-of-band del pago
-(Device Grant + authorization server + `authorization_details`). Con ello **desaparece** la verificación
-de binding que `020` introdujo: ya no hay token de step-up que reverificar. La garantía "lo que se
-autoriza == lo que se ejecuta" se **pierde**; la pérdida se registra como **SEC-019** (brecha paraguas).
-Se mantiene el gate de confirmación de Principio VIII por el patrón `preparar`/`confirmar` + `payment_id`
-(no es segundo factor). Tests de binding eliminados (`test_sec015_binding.py`, `test_binding_pago.py`).
+**Nota [030] — RE-CIERRE**: `030` re-introduce la autorización fuerte por enlace y **el banco verifica el
+binding a la vuelta**, fail-closed, antes de capturar. Como Keycloak no atestigua RAR, el detalle no viaja al
+token: el binding lo sostiene el **mapa `state`↔reserva** del banco (el `state` de un solo uso liga la
+aprobación a *esa* reserva; la reserva es la instrucción) + la verificación de `sub`/`acr`/`iss`. Garantía
+restaurada; residual: el AS no atestigua importe/beneficiario (**SEC-021**). Tests:
+`tests/unit/test_core_autorizacion.py` (binding/iss/sub/acr/state). 
+
+**Nota [029] — REGRESIÓN (histórica)**: `029` había retirado por completo la autorización out-of-band; la
+garantía se perdió (registrada como **SEC-019**). `030` la restaura por un camino distinto.
 
 **Descripción**: En `019`, el step-up emitía un `authorization_details` (RAR) pero el MCP tomaba el
 `token_transaccion` aprobado **tal cual** y ejecutaba sin comprobar que la autorización correspondiera a
@@ -945,9 +950,20 @@ el puerto `9005`.
 ## SEC-019 — Pago sin autorización fuerte out-of-band (step-up retirado)
 
 - **Severidad**: Alta
-- **Estado**: Aceptada (temporal) — regresión deliberada y documentada
+- **Estado**: **CERRADA por `030`** (re-introducida la autorización fuerte por enlace: Auth Code + PAR + PKCE
+  sobre Keycloak, banco como cliente OAuth)
 - **Fecha de registro**: 2026-12-08
-- **Feature / módulo**: `029-retiro-device-flow-oidc`; `src/mcp_cuentas`
+- **Feature / módulo**: `029-retiro-device-flow-oidc` (detectada) → `030-pago-stepup-authcode-par` (cerrada);
+  `src/mcp_cuentas`, `src/core_cuentas`, `src/pagos_borde`
+
+**Nota [030] — CIERRE**: `030` re-introduce la autorización fuerte **sin** reabrir lo retirado en `029` (sin
+device flow ni node-oidc-provider): el cliente aprueba por **enlace**, se autentica con **factor fuerte**
+(login federado a Keycloak) y el **banco (core)** verifica a la vuelta, offline y fail-closed, el binding
+(`state`↔reserva), la identidad (`sub`==dueño, `025`), el `acr`, el `iss` (RFC 9207) y el un-solo-uso del
+`state`, antes de autorizar+capturar. El enlace lo intercepta el cliente del agente (nunca el modelo). Tests:
+`tests/unit/test_core_autorizacion.py`, `tests/contract/test_mcp_pagos.py`, `tests/contract/test_borde_pagos.py`.
+Residuales del demo: **SEC-020** (superficie del borde + nginx/TLS + clave del cliente) y **SEC-021** (`acr`/MFA
+residual + el AS no atestigua importe/beneficiario).
 - **Principio afectado**: ninguno estructural de la constitución (Principio VIII se **mantiene** por el
   gate `preparar`/`confirmar` + `payment_id`); se pierde **endurecimiento** por encima de la línea base.
 
@@ -974,10 +990,52 @@ authorization server node-oidc-provider (p. ej. un flujo de aprobación basado e
 con binding del `authorization_details` reverificado y match de identidad del autorizador), en una
 feature futura. Mientras tanto, la capacidad de pago queda con confirmación de un solo factor.
 
-**Detección / verificación**: `confirmar_pago` captura en la primera llamada de un intent `pendiente`
-(sin estado `requiere_autorizacion`/`autorizando`); evals `tests/evals/estructurales/test_principio_viii_pago.py`
-(gate = `payment_id`), `tests/contract/test_mcp_pagos.py` (captura directa + idempotencia). Ausencia de
-cualquier authorization server de step-up en el stack (ver SEC-018).
+**Detección / verificación**: (histórica `029`) la captura directa fue sustituida por el flujo pollable de
+`030`; ver SEC-015 (re-cerrada) y las pruebas del step-up por enlace.
+
+---
+
+## SEC-020 — Superficie del borde de pagos + TLS self-signed + clave del cliente (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-08
+- **Feature / módulo**: `030-pago-stepup-authcode-par`; `src/pagos_borde`, `docker-compose.yml`, realm
+- **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012/SEC-018: superficie de prueba sin endurecer).
+
+**Descripción**: `030` añade un **borde de pagos** público (tras **nginx**) con **dos** rutas (`/pagar/{id}`,
+`/callback`) y **TLS self-signed** para `pagos.manubank.test`, más la **clave privada** del cliente OAuth del
+core (`private_key_jwt`, `core-pago-cliente`) y su secreto de realm de prueba.
+**Impacto**: el navegador avisa del certificado; la clave/secretos no están gestionados. Superficie pública
+nueva (acotada a 2 rutas por nginx, INV-030-7). Solo entorno de prueba. El borde es fino (no custodia la
+decisión de cobro: el core verifica todo, INV-030-8) y **no** es target del gateway (INV-030-9).
+**Condición de uso**: Aceptable en demo/local. Producción: CA de confianza, gestión de claves/secretos y
+endurecimiento del borde; cierre conjunto con SEC-006/SEC-012.
+**Detección / verificación**: `tests/contract/test_borde_pagos.py` (2 rutas, no target del gateway, relay sin
+decisión); revisión de `src/pagos_borde/nginx` (cert self-signed) y del realm (`core-pago-cliente`).
+
+## SEC-021 — `acr`/MFA aceptado como residual + el AS no atestigua el detalle del pago (solo entorno de prueba)
+
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-08
+- **Feature / módulo**: `030-pago-stepup-authcode-par`; `src/core_cuentas`
+- **Principio afectado**: refuerza VIII/IV; residual sobre la *fuerza* del segundo factor y la *atestiguación*
+  del detalle.
+
+**Descripción**: (a) El core **verifica el `acr`** del token a la vuelta (fail-closed), pero el Keycloak del
+demo ofrece un **solo nivel**, así que la exigencia **real de MFA** no se prueba en vivo (el caso "`acr`
+insuficiente ⇒ no captura" se cubre con un **doble**). (b) Como Keycloak no soporta RAR nativo (RFC 9396;
+node-oidc-provider descartado en `029`, extensión Java de `026` revertida), el **AS no atestigua
+importe/beneficiario** en el token: el binding lo sostiene el **banco** (mapa `state`↔reserva + la reserva, que
+es la instrucción) y el importe se muestra en la **página del banco**. Reducción deliberada frente a RAR.
+**Impacto**: el importe/beneficiario aprobados no quedan atestiguados criptográficamente por el AS; se confía
+en que el banco (que los posee y los mostró) y el `state` de un solo uso ligan la aprobación a *ese* pago. En
+el demo no se distingue un `acr` débil de uno fuerte. Solo entorno de prueba.
+**Condición de uso**: Aceptable en demo. Producción: IdP con MFA real y mapeo `acr`→LoA exigido en vivo; y, si
+se requiere atestiguación del detalle por el AS, un AS con RAR (RFC 9396) GA.
+**Detección / verificación**: `tests/unit/test_core_autorizacion.py` (`acr` bajo ⇒ rechazado con doble; binding
+por `state`↔reserva). El `acr` se verifica en `Servicio.procesar_vuelta`.
 
 ---
 

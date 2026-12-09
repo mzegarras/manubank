@@ -12,12 +12,32 @@ Excepciones (mapeadas a HTTP por el server, y de vuelta a excepciones por el cli
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from src.core_cuentas.cliente_oidc import (
+    AutorizacionInvalida,
+    AutorizacionNoDisponible,
+    ClienteOIDC,
+)
 from src.core_cuentas.models import ReservaIn
 from src.core_cuentas.repositorio import Repositorio
+
+
+def _mask(valor: str) -> str:
+    """Enmascara un identificador revelando ≤ últimos 4 ('*** 1234'); ≤4 ⇒ '***' (refuerza SEC-004)."""
+    limpio = "".join(ch for ch in (valor or "") if ch.isalnum())
+    return "*** " + limpio[-4:] if len(limpio) > 4 else "***"
+
+
+def _s256(code_verifier: str) -> str:
+    """PKCE `code_challenge` = base64url(sha256(code_verifier)) sin relleno (RFC 7636)."""
+    dig = hashlib.sha256(code_verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(dig).decode("ascii").rstrip("=")
 
 
 class FondosInsuficientes(Exception):
@@ -41,10 +61,23 @@ class Servicio:
         *,
         ahora: Callable[[], datetime] | None = None,
         ttl_seg: int = 600,
+        cliente_oidc: ClienteOIDC | None = None,
+        issuer_esperado: str | None = None,
+        acr_exigido: str = "strong",
+        auth_ttl_seg: int = 300,
+        gen_state: Callable[[], str] | None = None,
+        gen_code_verifier: Callable[[], str] | None = None,
     ) -> None:
         self._repo = repo
         self._ahora = ahora or (lambda: datetime.now(UTC))
         self._ttl = ttl_seg
+        # [030] step-up por enlace (banco como cliente OAuth). Inyectables para pruebas deterministas.
+        self._oidc = cliente_oidc
+        self._issuer_esperado = issuer_esperado
+        self._acr_exigido = acr_exigido
+        self._auth_ttl = auth_ttl_seg
+        self._gen_state = gen_state or (lambda: secrets.token_urlsafe(24))
+        self._gen_verifier = gen_code_verifier or (lambda: secrets.token_urlsafe(48))
 
     def registrar(self, *, sub: str, datos: ReservaIn) -> str:
         """Registra la reserva validando pertenencia + fondos SIN hold (INV-C2). Idempotente (INV-C5)."""
@@ -102,6 +135,109 @@ class Servicio:
             reserva = self._repo.obtener_reserva(payment_id)
             if reserva is not None and reserva["sub"] == sub and reserva["estado"] == "registrada":
                 self._repo.marcar_estado(payment_id, "cerrada")
+
+    # ---- Step-up por enlace [030] (banco como cliente OAuth) ----------------
+
+    def iniciar_autorizacion(self, *, sub: str, payment_id: str) -> dict:
+        """[030] Inicia la autorización fuerte de una reserva `registrada` del dueño: genera `state` +
+        `code_verifier`, hace PAR y devuelve `{authorize_url, importe, moneda, beneficiario_masked}` para
+        que el borde muestre la página y redirija. No toca el saldo."""
+        if self._oidc is None:
+            raise OperacionInvalida("step-up no configurado", codigo=503)
+        with self._repo.lock:
+            reserva = self._repo.obtener_reserva(payment_id)
+            if reserva is None or reserva["sub"] != sub:
+                raise OperacionInvalida("reserva no encontrada", codigo=404)
+            if reserva["estado"] != "registrada" or self._vencida(reserva):
+                raise OperacionInvalida("reserva no autorizable", codigo=409)
+            state = self._gen_state()
+            code_verifier = self._gen_verifier()
+            auth_expira = (self._ahora() + timedelta(seconds=self._auth_ttl)).isoformat()
+            self._repo.fijar_autorizacion(
+                payment_id=payment_id,
+                state=state,
+                code_verifier=code_verifier,
+                acr_exigido=self._acr_exigido,
+                auth_expira_en=auth_expira,
+            )
+            authorize_url = self._oidc.iniciar(
+                state=state, code_challenge=_s256(code_verifier), acr_values=self._acr_exigido
+            )
+            return {
+                "authorize_url": authorize_url,
+                "importe": reserva["importe"],
+                "moneda": reserva["moneda"],
+                "beneficiario_masked": _mask(reserva["beneficiario"]),
+            }
+
+    def procesar_vuelta(self, *, code: str, state: str, iss: str) -> str:
+        """[030] Procesa la vuelta de la aprobación, fail-closed. Devuelve `aprobado|rechazado|expirado|
+        error`. `aprobado` ⇒ la reserva quedó `capturada` (débito durable). Cualquier verificación fallida
+        ⇒ `rechazado` + reserva `cerrada`. AS caído ⇒ `error` (reserva intacta, se puede reintentar).
+        """
+        if self._oidc is None:
+            return "error"
+        with self._repo.lock:
+            reserva = self._repo.obtener_por_state(state)
+            if reserva is None:
+                return "rechazado"  # `state` desconocido: vuelta sin flujo (INV-030-2)
+            payment_id = reserva["payment_id"]
+            if int(reserva["state_usado"] or 0) == 1:
+                return "rechazado"  # replay del `state`
+            self._repo.marcar_state_usado(payment_id)
+            if reserva["estado"] == "capturada":
+                return "aprobado"  # idempotente: ya capturado
+            if reserva["estado"] in ("cerrada", "expirada"):
+                return "rechazado"
+            # Vigencia de la solicitud de autorización.
+            if (
+                reserva["auth_expira_en"]
+                and datetime.fromisoformat(reserva["auth_expira_en"]) <= self._ahora()
+            ):
+                self._repo.marcar_estado(payment_id, "expirada")
+                return "expirado"
+            # (b) emisor esperado (RFC 9207).
+            if self._issuer_esperado and iss != self._issuer_esperado:
+                self._repo.marcar_estado(payment_id, "cerrada")
+                return "rechazado"
+            # Canje + verificación offline del token.
+            try:
+                claims = self._oidc.canjear(code=code, code_verifier=reserva["code_verifier"] or "")
+            except AutorizacionNoDisponible:
+                return "error"  # transitorio: no cerrar, se puede reintentar con un enlace nuevo
+            except AutorizacionInvalida:
+                self._repo.marcar_estado(payment_id, "cerrada")
+                return "rechazado"
+            # (c) identidad: el autorizador debe ser el dueño del pago (025).
+            if claims.sub != reserva["sub"]:
+                self._repo.marcar_estado(payment_id, "cerrada")
+                return "rechazado"
+            # (d) nivel de autenticación (acr) suficiente.
+            if claims.acr != reserva["acr_exigido"]:
+                self._repo.marcar_estado(payment_id, "cerrada")
+                return "rechazado"
+            # Binding + fondos + captura atómica.
+            importe = Decimal(reserva["importe"])
+            cuenta = self._repo.cuenta_de(sub=reserva["sub"], origen=reserva["origen"])
+            if cuenta is None or Decimal(cuenta["saldo_disponible"]) < importe:
+                self._repo.marcar_estado(payment_id, "cerrada")
+                return "rechazado"
+            self._repo.autorizar_y_capturar_tx(
+                payment_id=payment_id,
+                origen=reserva["origen"],
+                importe=importe,
+                autorizador_sub=claims.sub,
+            )
+            return "aprobado"
+
+    def estado_reserva(self, *, sub: str, payment_id: str) -> dict | None:
+        """[030] Estado de la reserva del dueño para el *polling* del MCP; ajena/inexistente ⇒ None
+        (indistinguible). No expone importe/beneficiario/`state`."""
+        with self._repo.lock:
+            reserva = self._repo.obtener_reserva(payment_id)
+            if reserva is None or reserva["sub"] != sub:
+                return None
+            return {"estado": reserva["estado"], "folio": reserva["folio"]}
 
     def _vencida(self, reserva) -> bool:
         return datetime.fromisoformat(reserva["expira_en"]) <= self._ahora()

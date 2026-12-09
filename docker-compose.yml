@@ -63,8 +63,9 @@ services:
       MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
       # [018] Audiencia resource-server de ESTE MCP: el token delegado (canje OBO) debe traerla.
       MANUBANK_APP_TOKEN_AUDIENCE: manubank-mcp-cuentas
-      # [019] Pago/transferencia (gate/idempotencia por payment_id). [029] Retirado el step-up: confirmar
-      # captura directo la reserva del core, sin authorization server, enlace ni allowlist de URL.
+      # [019] Pago/transferencia (gate/idempotencia por payment_id). [030] Autorización fuerte por enlace:
+      # el MCP emite el enlace del borde en `requiere_autorizacion` y sondea el estado de la reserva.
+      MANUBANK_PAGO_BORDE_URL: ${MANUBANK_PAGO_BORDE_URL:-https://pagos.manubank.test}
     # Sin `ports:` a propósito (FR-006): no hay puerto de host; no es alcanzable desde el host
     # ni desde el contenedor del agente, solo desde el gateway (interna), el vault (vault) y el
     # core (manubank-core, [021]).
@@ -280,6 +281,11 @@ services:
       # [011] El agente NO custodia la clave del proveedor (vive en el gateway, FR-002). Se anula
       # aquí aunque el .env la defina para el gateway.
       ANTHROPIC_API_KEY: ""
+      # [030] Autorización fuerte por enlace: el cliente valida/abre el enlace (HTTPS + allowlist) y
+      # hace polling de confirmar_pago; la URL NUNCA entra al modelo.
+      MANUBANK_PAGO_DOMINIOS_PERMITIDOS: ${MANUBANK_PAGO_DOMINIOS_PERMITIDOS:-pagos.manubank.test}
+      MANUBANK_PAGO_POLL_SEG: ${MANUBANK_PAGO_POLL_SEG:-3}
+      MANUBANK_PAGO_POLL_MAX_SEG: ${MANUBANK_PAGO_POLL_MAX_SEG:-300}
     depends_on:
       # Ordena el arranque: el agente parte tras el gateway. Si aún no está listo, el agente
       # informa indisponibilidad (error_origen) en vez de dar por buena la consulta (FR-007).
@@ -335,8 +341,39 @@ services:
       # [021] También en manubank-core para que el core verifique el JWT contra el JWKS del realm.
       - manubank-core
 
+  # [030] Borde de pagos: servicio FastAPI fino que relaya al core. En `manubank-core` para alcanzar al
+  # core; NO target del gateway; NO en borde/interna/vault. Sin puerto de host (lo expone nginx). ⚠️ scaffold.
+  pagos-borde-app:
+    build:
+      context: .
+      dockerfile: src/pagos_borde/docker/Dockerfile
+    environment:
+      MANUBANK_CORE_CUENTAS_URL: http://core-cuentas:9004
+    depends_on:
+      - core-cuentas
+    networks:
+      - manubank-core
+      - manubank-pagos
+
+  # [030] Reverse proxy (nginx) del borde de pagos: TLS pagos.manubank.test (self-signed, SEC-020) y
+  # SOLO 2 rutas públicas (INV-030-7). Publica 9007:443 al host para el navegador del cliente.
+  pagos-borde:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./src/pagos_borde/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./src/pagos_borde/nginx/tls:/etc/nginx/tls:ro
+    ports:
+      - "9007:443"
+    depends_on:
+      - pagos-borde-app
+    networks:
+      - manubank-pagos
+
 networks:
   manubank-borde:
+    driver: bridge
+  # [030] Red del borde de pagos: nginx ↔ app. El app también está en manubank-core para alcanzar al core.
+  manubank-pagos:
     driver: bridge
   manubank-interna:
     driver: bridge

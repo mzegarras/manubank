@@ -58,9 +58,15 @@ def test_inv_ap1_ap6_preparar_devuelve_forma_y_estado():
     assert res["datos"]["resumen"]["origen_masked"] == "*** 1234"
 
 
-def test_inv_029_7_confirmar_captura_directo_sin_url_al_llm():
-    # [029] Step-up retirado: confirmar es routing puro y captura directo; el resultado que ve el LLM
-    # NO contiene URL (ya no se genera ninguna).
+def test_inv_030_14_confirmar_por_enlace_sin_url_al_llm():
+    # [030] El wrapper intercepta requiere_autorizacion, valida HTTPS+allowlist, imprime el enlace y hace
+    # polling; el resultado TERMINAL que ve el LLM NO contiene la URL (INV-030-14). Simulamos la captura del
+    # banco en el primer `dormir` del polling (core.capturar).
+    import dataclasses
+
+    from src.agent.autorizacion.interaccion_stepup import InteraccionIO
+    from src.shared.config import cargar_config
+
     jwt = emitir_jwt("cli-001")
     client = _client()
     id_ref = client.invocar("consultar_cuentas_tool", {"jwt_usuario": jwt})["cuentas"][0]["id_ref"]
@@ -75,9 +81,21 @@ def test_inv_029_7_confirmar_captura_directo_sin_url_al_llm():
         },
     )["payment_id"]
 
-    conf = construir_confirmar(client, jwt_usuario=jwt)
+    cfg = dataclasses.replace(
+        cargar_config(),
+        pago_dominios_permitidos=("pagos.manubank.test",),
+        pago_poll_seg=0.1,
+        pago_poll_max_seg=2.0,
+    )
+    io = InteraccionIO(
+        imprimir=lambda _m: None,
+        dormir=lambda _s: client._core.capturar(
+            jwt_usuario=jwt, payment_id=pid
+        ),  # el banco captura
+    )
+    conf = construir_confirmar(client, jwt_usuario=jwt, config=cfg, io=io)
     res = conf.func(payment_id=pid)
     assert set(res) == {"estado", "mensaje", "datos"}
     assert res["estado"] == "pago_realizado"
-    assert "url" not in res["datos"]
+    assert "url" not in res["datos"]  # INV-030-14: la URL nunca llega al LLM
     assert res["datos"]["folio"].startswith("PAY-")

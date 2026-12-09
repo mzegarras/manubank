@@ -72,12 +72,16 @@ def test_principio_viii_gate_sin_preparar_no_ejecuta():
     assert client._core._pagos_ejecutados == 0
 
 
-def test_confirmar_captura_directo_sin_url():
-    # [029] Con un pago preparado, confirmar captura en la primera llamada y el resultado no lleva URL.
+def test_confirmar_por_enlace_pollable_gate_viii():
+    # [030] Con un pago preparado, la 1.ª confirmar emite el enlace (requiere_autorizacion); el core NO
+    # captura hasta que el banco lo hace (vuelta verificada, aquí simulada). Gate VIII: pago_realizado solo
+    # con la reserva capturada.
     client = _client()
     jwt = emitir_jwt("cli-001")
     pid = _preparar(client, jwt)
-    r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r["resultado"] == "pago_realizado"
-    assert "url" not in r
-    assert client._core._pagos_ejecutados == 1
+    r1 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r1["resultado"] == "requiere_autorizacion"
+    assert client._core._pagos_ejecutados == 0  # aún no se ejecuta
+    client._core.capturar(jwt_usuario=jwt, payment_id=pid)  # el banco captura a la vuelta
+    r2 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r2["resultado"] == "pago_realizado"

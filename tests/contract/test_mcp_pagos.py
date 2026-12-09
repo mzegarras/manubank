@@ -89,18 +89,23 @@ def test_inv_029_6_gate_core_no_se_ejecuta_sin_preparar():
     assert client._core._pagos_ejecutados == 0
 
 
-def test_inv_029_1_2_captura_directa_e_idempotente():
-    # [029] confirmar captura directo en la PRIMERA llamada (sin autorización out-of-band); un segundo
-    # confirmar devuelve el MISMO folio sin re-debitar.
+def test_inv_030_pollable_requiere_autorizacion_pendiente_realizado():
+    # [030] confirmar es pollable: 1.ª llamada ⇒ requiere_autorizacion con el enlace del borde; mientras la
+    # reserva sigue `registrada` ⇒ pago_pendiente; cuando el banco captura (vuelta verificada, aquí simulada
+    # con core.capturar) ⇒ pago_realizado con folio; repetir ⇒ mismo folio (INV-030-13/15).
     client = _client()
     jwt = emitir_jwt("cli-001")
     pid = _preparar(client, jwt)
     r1 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r1["resultado"] == "pago_realizado" and r1["folio"]
-    assert "url" not in r1  # INV-029-7: no se emite enlace al cliente/LLM
+    assert r1["resultado"] == "requiere_autorizacion"
+    assert r1["url"].endswith(f"/pagar/{pid}") and r1["dominio"] == "pagos.manubank.test"
     r2 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r2["resultado"] == "pago_realizado" and r2["folio"] == r1["folio"]
-    assert client._core._pagos_ejecutados == 1
+    assert r2["resultado"] == "pago_pendiente" and "url" not in r2
+    folio = client._core.capturar(jwt_usuario=jwt, payment_id=pid)  # simula la captura del banco
+    r3 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r3["resultado"] == "pago_realizado" and r3["folio"] == folio and "url" not in r3
+    r4 = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    assert r4["resultado"] == "pago_realizado" and r4["folio"] == folio
 
 
 def test_inv_mp13_auditoria_sin_pii_y_folio_como_referencia(caplog):
@@ -108,6 +113,10 @@ def test_inv_mp13_auditoria_sin_pii_y_folio_como_referencia(caplog):
     jwt = emitir_jwt("cli-001")
     with caplog.at_level(logging.INFO, logger="manubank.auditoria"):
         pid = _preparar(client, jwt)
+        client.invocar(
+            "confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid}
+        )  # requiere_autorizacion
+        client._core.capturar(jwt_usuario=jwt, payment_id=pid)  # banco captura (simulado)
         res = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
 
     lineas = [m for m in caplog.messages if m.startswith("auditoria ")]

@@ -162,6 +162,76 @@ class Repositorio:
             )
             self._con.commit()
 
+    # ---- Correlación OAuth del step-up [030] --------------------------------
+
+    def fijar_autorizacion(
+        self,
+        *,
+        payment_id: str,
+        state: str,
+        code_verifier: str,
+        acr_exigido: str,
+        auth_expira_en: str,
+    ) -> None:
+        """[030] Guarda la correlación (`state`/`code_verifier`/acr/vigencia) junto a la reserva, lado
+        servidor; `code_verifier` NUNCA sale. Resetea `state_usado`."""
+        with self._lock:
+            self._con.execute(
+                "UPDATE reservas SET state = ?, code_verifier = ?, state_usado = 0, "
+                "acr_exigido = ?, auth_expira_en = ? WHERE payment_id = ?",
+                (state, code_verifier, acr_exigido, auth_expira_en, payment_id),
+            )
+            self._con.commit()
+
+    def obtener_por_state(self, state: str) -> sqlite3.Row | None:
+        """[030] Resuelve la reserva por `state` (marca de correlación de un solo uso)."""
+        with self._lock:
+            return self._con.execute("SELECT * FROM reservas WHERE state = ?", (state,)).fetchone()
+
+    def marcar_state_usado(self, payment_id: str) -> None:
+        with self._lock:
+            self._con.execute(
+                "UPDATE reservas SET state_usado = 1 WHERE payment_id = ?", (payment_id,)
+            )
+            self._con.commit()
+
+    def borrar_correlacion(self, payment_id: str) -> None:
+        """[030] Borra `state`/`code_verifier` tras verificar (no se conservan, INV-030-4)."""
+        with self._lock:
+            self._con.execute(
+                "UPDATE reservas SET state = NULL, code_verifier = NULL WHERE payment_id = ?",
+                (payment_id,),
+            )
+            self._con.commit()
+
+    def autorizar_y_capturar_tx(
+        self, *, payment_id: str, origen: str, importe: Decimal, autorizador_sub: str
+    ) -> str:
+        """[030] Autoriza (fija `autorizador_sub`) + captura (debita, folio, `capturada`) en una sola
+        transacción. El servicio ya verificó binding/identidad/acr/iss/un-solo-uso bajo el mismo lock.
+        """
+        with self._lock:
+            try:
+                folio = f"PAY-{self._contar('folio IS NOT NULL') + 1:04d}"
+                fila = self._con.execute(
+                    "SELECT saldo_disponible FROM cuentas WHERE numero_cuenta = ?", (origen,)
+                ).fetchone()
+                nuevo = Decimal(fila["saldo_disponible"]) - importe
+                self._con.execute(
+                    "UPDATE cuentas SET saldo_disponible = ? WHERE numero_cuenta = ?",
+                    (str(nuevo), origen),
+                )
+                self._con.execute(
+                    "UPDATE reservas SET estado = 'capturada', folio = ?, autorizador_sub = ?, "
+                    "state = NULL, code_verifier = NULL WHERE payment_id = ?",
+                    (folio, autorizador_sub, payment_id),
+                )
+                self._con.commit()
+            except Exception:
+                self._con.rollback()
+                raise
+        return folio
+
     def capturar_tx(self, *, payment_id: str, origen: str, importe: Decimal) -> str:
         """Debita el origen, marca la reserva `capturada` con folio (PAY-NNNN) y lo devuelve, en una
         transacción. El servicio ya validó expiración/fondos/idempotencia bajo el mismo lock (INV-C6/C9).
