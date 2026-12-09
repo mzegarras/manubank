@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import secrets
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -26,6 +27,8 @@ from src.core_cuentas.cliente_oidc import (
 )
 from src.core_cuentas.models import ReservaIn
 from src.core_cuentas.repositorio import Repositorio
+
+_log = logging.getLogger("manubank.core.stepup")
 
 
 def _mask(valor: str) -> str:
@@ -200,29 +203,47 @@ class Servicio:
                 return "expirado"
             # (b) emisor esperado (RFC 9207).
             if self._issuer_esperado and iss != self._issuer_esperado:
+                _log.warning(
+                    "vuelta rechazada: iss no coincide (recibido=%r esperado=%r)",
+                    iss,
+                    self._issuer_esperado,
+                )
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             # Canje + verificación offline del token.
             try:
                 claims = self._oidc.canjear(code=code, code_verifier=reserva["code_verifier"] or "")
-            except AutorizacionNoDisponible:
+            except AutorizacionNoDisponible as exc:
+                _log.warning("vuelta error: AS no disponible en el canje: %s", exc)
                 return "error"  # transitorio: no cerrar, se puede reintentar con un enlace nuevo
-            except AutorizacionInvalida:
+            except AutorizacionInvalida as exc:
+                _log.warning("vuelta rechazada: token inválido en el canje: %s", exc)
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             # (c) identidad: el autorizador debe ser el dueño del pago (025).
             if claims.sub != reserva["sub"]:
+                _log.warning(
+                    "vuelta rechazada: el sub del autorizador NO es el dueño del pago "
+                    "(coincide=%s)",
+                    claims.sub == reserva["sub"],
+                )
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             # (d) nivel de autenticación (acr) suficiente. [030] Si `acr_exigido` está vacío, se omite
             # (el IdP del demo da un solo nivel, SEC-021); con un valor concreto se exige coincidencia.
             if reserva["acr_exigido"] and claims.acr != reserva["acr_exigido"]:
+                _log.warning(
+                    "vuelta rechazada: acr insuficiente (recibido=%r exigido=%r)",
+                    claims.acr,
+                    reserva["acr_exigido"],
+                )
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             # Binding + fondos + captura atómica.
             importe = Decimal(reserva["importe"])
             cuenta = self._repo.cuenta_de(sub=reserva["sub"], origen=reserva["origen"])
             if cuenta is None or Decimal(cuenta["saldo_disponible"]) < importe:
+                _log.warning("vuelta rechazada: fondos insuficientes en la captura")
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             self._repo.autorizar_y_capturar_tx(
