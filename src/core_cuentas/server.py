@@ -263,19 +263,18 @@ def post_cancelacion(
 
 
 @app.post("/cuentas/pagos/reservas/{payment_id}/autorizacion")
-def post_autorizacion(
-    payment_id: str,
-    authorization: str | None = Header(default=None),
-) -> dict:
-    """[030] Inicia la autorización fuerte (lo llama el borde). Devuelve la URL de Keycloak + el detalle
-    enmascarado para la página del banco. Auditoría sin PII (nunca URL/importe/beneficiario)."""
-    ctx = _ctx(authorization, "core:pagos:autorizar")
+def post_autorizacion(payment_id: str) -> dict:
+    """[030] Inicia la autorización fuerte (lo llama el BORDE, no un usuario). El `payment_id` es una
+    capacidad opaca; no se exige identidad aquí (la del dueño se verifica en la vuelta). Devuelve la URL de
+    Keycloak + el detalle enmascarado para la página del banco. Auditoría sin PII. Tramo borde→core relajado
+    en el demo (SEC-020, como MCP→core SEC-017)."""
+    _inicializar()
     try:
-        datos = _servicio().iniciar_autorizacion(sub=ctx.sub, payment_id=payment_id)
+        datos = _servicio().iniciar_autorizacion(payment_id=payment_id)
     except OperacionInvalida as exc:
         raise HTTPException(status_code=exc.codigo, detail="OPERACION_INVALIDA") from exc
     auditoria.registrar(
-        contexto=ctx,
+        contexto=None,
         operacion="core.iniciar_autorizacion",
         resultado="ok",
         num_items=0,
@@ -286,17 +285,15 @@ def post_autorizacion(
 
 
 @app.post("/cuentas/pagos/autorizacion/vuelta")
-def post_vuelta(
-    cuerpo: VueltaIn,
-    authorization: str | None = Header(default=None),
-) -> dict:
-    """[030] Procesa la vuelta de la aprobación (lo llama el borde): verifica (state/iss/token/binding/
-    sub/acr/un-solo-uso) y, si todo coincide, autoriza+captura atómico. Devuelve SOLO el resultado.
+def post_vuelta(cuerpo: VueltaIn) -> dict:
+    """[030] Procesa la vuelta de la aprobación (lo llama el BORDE, no un usuario): resuelve por `state`
+    (no por identidad del llamante) y verifica token/binding/`sub`==dueño/`acr`/`iss`/un-solo-uso; si todo
+    coincide, autoriza+captura atómico. Devuelve SOLO el resultado. Tramo borde→core relajado (SEC-020).
     """
-    ctx = _ctx(authorization, "core:pagos:autorizar")
+    _inicializar()
     resultado = _servicio().procesar_vuelta(code=cuerpo.code, state=cuerpo.state, iss=cuerpo.iss)
     auditoria.registrar(
-        contexto=ctx,
+        contexto=None,
         operacion="core.procesar_vuelta",
         resultado="pago_realizado" if resultado == "aprobado" else "pago_rechazado",
         num_items=0,

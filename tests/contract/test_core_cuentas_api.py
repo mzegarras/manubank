@@ -201,3 +201,35 @@ def test_cancelacion_idempotente_y_no_capturable(client):
     )
     r = client.post("/cuentas/pagos/reservas/pay-6/captura", headers=_auth("cli-001"))
     assert r.status_code == 404  # reserva cerrada ⇒ no capturable
+
+
+# ---- [030] Step-up por enlace: el borde inicia/retorna SIN identidad de usuario ----
+
+
+def test_autorizacion_borde_sin_token_de_usuario(client):
+    # [030] El borde (navegador anónimo) inicia la autorización por `payment_id` (capacidad opaca):
+    # NO exige JWT de usuario; la identidad del dueño se verifica en la vuelta. Regresión del bug
+    # "Enlace no válido" (antes se filtraba la reserva por el sub del llamante, que el borde no tiene).
+    body = {
+        "payment_id": "pay_a1",
+        "origen": "0011-2233-4455-1234",
+        "beneficiario": "0099-8877-6655-4321",
+        "importe": "100.00",
+        "moneda": "PEN",
+        "concepto": "c",
+    }
+    client.post("/cuentas/pagos/reservas", headers=_auth("cli-001"), json=body)
+    r = client.post("/cuentas/pagos/reservas/pay_a1/autorizacion")  # SIN Authorization
+    assert r.status_code == 200
+    d = r.json()
+    assert d["importe"] == "100.00" and d["moneda"] == "PEN"
+    assert d["beneficiario_masked"] == "*** 4321" and "0099-8877-6655-4321" not in str(d)
+    assert "authorize_url" in d
+
+
+def test_vuelta_state_desconocido_rechaza(client):
+    # [030] La vuelta se resuelve por `state` (no por identidad del llamante); state desconocido ⇒ rechazado.
+    r = client.post(
+        "/cuentas/pagos/autorizacion/vuelta", json={"code": "c", "state": "no-existe", "iss": "x"}
+    )
+    assert r.status_code == 200 and r.json()["resultado"] == "rechazado"

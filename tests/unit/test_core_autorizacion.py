@@ -58,7 +58,7 @@ def _reservar(s: Servicio, *, payment_id="p1", importe="200.00") -> None:
 def test_iniciar_devuelve_url_y_detalle_enmascarado(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS))
     _reservar(s)
-    datos = s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    datos = s.iniciar_autorizacion(payment_id="p1")
     assert datos["authorize_url"].startswith(_ISS)
     assert datos["importe"] == "200.00" and datos["moneda"] == "PEN"
     assert datos["beneficiario_masked"] == "*** 4321"  # enmascarado, no el beneficiario en claro
@@ -71,7 +71,7 @@ def test_iniciar_devuelve_url_y_detalle_enmascarado(repo):
 def test_vuelta_ok_autoriza_y_captura(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS, sub_emitido="cli-001", acr_emitido="strong"))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "aprobado"
     fila = repo.obtener_reserva("p1")
     assert fila["estado"] == "capturada" and fila["folio"].startswith("PAY-")
@@ -83,7 +83,7 @@ def test_vuelta_ok_autoriza_y_captura(repo):
 def test_vuelta_iss_ajeno_rechaza(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss="https://malo.test") == "rechazado"
     assert repo.obtener_reserva("p1")["estado"] == "cerrada"
 
@@ -91,7 +91,7 @@ def test_vuelta_iss_ajeno_rechaza(repo):
 def test_vuelta_sub_ajeno_rechaza(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS, sub_emitido="otro", acr_emitido="strong"))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "rechazado"  # 025: no es el dueño
     assert repo.obtener_reserva("p1")["estado"] == "cerrada"
 
@@ -99,7 +99,7 @@ def test_vuelta_sub_ajeno_rechaza(repo):
 def test_vuelta_acr_insuficiente_rechaza(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS, sub_emitido="cli-001", acr_emitido="weak"))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "rechazado"  # SEC-021 (con doble)
     assert repo.obtener_reserva("p1")["estado"] == "cerrada"
 
@@ -107,7 +107,7 @@ def test_vuelta_acr_insuficiente_rechaza(repo):
 def test_vuelta_token_invalido_rechaza(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS, rechazar=True))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "rechazado"
     assert repo.obtener_reserva("p1")["estado"] == "cerrada"
 
@@ -115,7 +115,7 @@ def test_vuelta_token_invalido_rechaza(repo):
 def test_vuelta_state_desconocido_o_replay(repo):
     s = _servicio(repo, ClienteOIDCFake(issuer=_ISS, sub_emitido="cli-001", acr_emitido="strong"))
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "aprobado"
     # Replay del mismo `state` tras capturar: el `state` quedó nulo ⇒ rechazado, sin segundo débito (INV-030-2).
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "rechazado"
@@ -127,7 +127,7 @@ def test_vuelta_as_caido_no_cierra(repo):
     fake = ClienteOIDCFake(issuer=_ISS)
     s = _servicio(repo, fake)
     _reservar(s)
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     fake.caido = True  # el /token cae al canjear (transitorio), no al iniciar
     assert s.procesar_vuelta(code="c", state="ST-1", iss=_ISS) == "error"
     assert repo.obtener_reserva("p1")["estado"] == "registrada"  # transitorio: no se cierra
@@ -141,7 +141,7 @@ def test_estado_reserva(repo):
         "folio": None,
     }
     assert s.estado_reserva(sub="cli-003", payment_id="p1") is None  # ajena ⇒ indistinguible
-    s.iniciar_autorizacion(sub="cli-001", payment_id="p1")
+    s.iniciar_autorizacion(payment_id="p1")
     s.procesar_vuelta(code="c", state="ST-1", iss=_ISS)
     est = s.estado_reserva(sub="cli-001", payment_id="p1")
     assert est["estado"] == "capturada" and est["folio"].startswith("PAY-")

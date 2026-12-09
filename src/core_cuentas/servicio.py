@@ -138,15 +138,17 @@ class Servicio:
 
     # ---- Step-up por enlace [030] (banco como cliente OAuth) ----------------
 
-    def iniciar_autorizacion(self, *, sub: str, payment_id: str) -> dict:
-        """[030] Inicia la autorización fuerte de una reserva `registrada` del dueño: genera `state` +
-        `code_verifier`, hace PAR y devuelve `{authorize_url, importe, moneda, beneficiario_masked}` para
-        que el borde muestre la página y redirija. No toca el saldo."""
+    def iniciar_autorizacion(self, *, payment_id: str) -> dict:
+        """[030] Inicia la autorización fuerte de una reserva `registrada`: genera `state` + `code_verifier`,
+        hace PAR y devuelve `{authorize_url, importe, moneda, beneficiario_masked}` para que el borde muestre
+        la página y redirija. No toca el saldo y NO exige identidad del dueño: el `payment_id` es una
+        **capacidad opaca** (iniciar no mueve dinero). La identidad (`sub`==dueño) se exige en la VUELTA.
+        """
         if self._oidc is None:
             raise OperacionInvalida("step-up no configurado", codigo=503)
         with self._repo.lock:
             reserva = self._repo.obtener_reserva(payment_id)
-            if reserva is None or reserva["sub"] != sub:
+            if reserva is None:
                 raise OperacionInvalida("reserva no encontrada", codigo=404)
             if reserva["estado"] != "registrada" or self._vencida(reserva):
                 raise OperacionInvalida("reserva no autorizable", codigo=409)
