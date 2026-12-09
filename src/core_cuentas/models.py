@@ -73,3 +73,11 @@ class ReservaRefOut(BaseModel):
 
 class FolioOut(BaseModel):
     folio: str
+
+
+class VueltaIn(BaseModel):
+    """[030] Cuerpo de la vuelta de la aprobación que el borde reenvía al core."""
+
+    code: str = ""
+    state: str = ""
+    iss: str = ""

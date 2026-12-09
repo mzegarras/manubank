@@ -73,6 +73,12 @@ def test_con_fondos_se_registra_reserva_y_luego_se_captura():
     assert pid in client._core._reservas
     assert client._core._reservas[pid].estado == "registrada"
 
+    # [030] confirmar emite el enlace; el banco captura a la vuelta (simulado con core.capturar).
+    assert (
+        client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})["resultado"]
+        == "requiere_autorizacion"
+    )
+    client._core.capturar(jwt_usuario=jwt, payment_id=pid)
     r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
     assert r["resultado"] == "pago_realizado"
     assert client._core._reservas[pid].estado == "capturada"
@@ -84,5 +90,7 @@ def test_captura_usa_la_instruccion_guardada():
     client = McpClientFake(core=_core_saldo("1530.75"))
     jwt = emitir_jwt("cli-001")
     pid = _preparar(client, jwt)["payment_id"]
+    client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
+    folio = client._core.capturar(jwt_usuario=jwt, payment_id=pid)
     r = client.invocar("confirmar_pago_tool", {"jwt_usuario": jwt, "payment_id": pid})
-    assert r["folio"] == client._core._reservas[pid].folio
+    assert r["folio"] == folio == client._core._reservas[pid].folio

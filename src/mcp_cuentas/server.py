@@ -413,14 +413,15 @@ def confirmar_pago_tool(
     ],
     ctx: Context = None,  # [018] inyectado por el SDK; excluido del schema (no lo ve el LLM)
 ) -> dict:
-    """Confirma y ejecuta un pago previamente preparado, tras la confirmación explícita del cliente.
-    Llama a esta herramienta con el `payment_id` SOLO cuando el cliente ya confirmó el detalle que le
-    mostraste en la preparación; es idempotente (no duplica el pago si se vuelve a llamar).
+    """Confirma un pago previamente preparado, tras la confirmación explícita del cliente. El pago solo se
+    ejecuta cuando el cliente lo autoriza con factor fuerte en el enlace del banco; abrir el enlace no basta.
+    Llámala con el `payment_id`; es idempotente y se puede volver a llamar para seguir el avance sin duplicar.
 
-    Devuelve `{estado, mensaje, datos}`. `estado` puede ser: `pago_realizado` (`datos.folio` es el
-    comprobante; comunícaselo al cliente), `pago_expirado` (el pago preparado caducó; hay que volver a
-    prepararlo), `fondos_insuficientes`, `no_pertenece` (el pago no es del cliente o caducó),
-    `no_autenticado` o `error_origen`.
+    Devuelve `{estado, mensaje, datos}`. `estado` puede ser: `requiere_autorizacion` (hay que autorizar en el
+    navegador; la aplicación abre el enlace y espera — tú solo informa que se pidió la autorización),
+    `pago_pendiente` (aún sin aprobar), `pago_realizado` (`datos.folio` es el comprobante; comunícaselo),
+    `pago_rechazado` (la autorización no se completó), `pago_expirado` (hay que volver a prepararlo),
+    `no_pertenece` (el pago no es del cliente o caducó), `no_autenticado` o `error_origen`.
     """
     if _verificar_acceso(
         jwt_usuario, operacion="confirmar_pago", scope="cuentas:pagos:confirmar", ctx=ctx
@@ -431,6 +432,7 @@ def confirmar_pago_tool(
         payment_id=payment_id,
         core=_core,
         almacen=_almacen_pagos,
+        pago_borde_url=_config.pago_borde_url,
         jwt_secret=_config.jwt_secret,
         jwt_algoritmo=_config.jwt_algoritmo,
         verificador=_obtener_verificador(),
@@ -439,6 +441,10 @@ def confirmar_pago_tool(
     salida: dict = {"resultado": respuesta.resultado}
     if respuesta.payment_id:
         salida["payment_id"] = respuesta.payment_id
+    if respuesta.url:
+        salida["url"] = respuesta.url
+        salida["dominio"] = respuesta.dominio
+        salida["mensaje_autorizacion"] = respuesta.mensaje
     if respuesta.comprobante is not None:
         salida["folio"] = respuesta.comprobante.folio
         salida["estado_pago"] = respuesta.comprobante.estado_pago

@@ -204,8 +204,9 @@ class McpClientFake:
         self._core = core if core is not None else CoreCuentasFake({})
         self._tokenizador = TokenizacionFake(ahora=AHORA)
         # [019] Estado de pagos compartido entre preparar/confirmar (como el almacén interno del MCP).
-        # [029] Retirado el step-up: confirmar captura directo, sin authorization server.
+        # [030] Step-up por enlace: confirmar emite el enlace del borde y sondea el estado de la reserva.
         self._almacen_pagos = AlmacenIntentsEnMemoria()
+        self.pago_borde_url = "https://pagos.manubank.test"
 
     def listar_tools(self) -> list:
         return definiciones_cuentas()
@@ -258,6 +259,7 @@ class McpClientFake:
             payment_id=payment_id,
             core=self._core,
             almacen=self._almacen_pagos,
+            pago_borde_url=self.pago_borde_url,
             jwt_secret=None,
             jwt_algoritmo="HS256",
             ahora=AHORA,
@@ -265,6 +267,10 @@ class McpClientFake:
         salida: dict = {"resultado": respuesta.resultado}
         if respuesta.payment_id:
             salida["payment_id"] = respuesta.payment_id
+        if respuesta.url:
+            salida["url"] = respuesta.url
+            salida["dominio"] = respuesta.dominio
+            salida["mensaje_autorizacion"] = respuesta.mensaje
         if respuesta.comprobante is not None:
             salida["folio"] = respuesta.comprobante.folio
             salida["estado_pago"] = respuesta.comprobante.estado_pago

@@ -58,14 +58,17 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   clave de idempotencia (`payment_id→folio`, no duplica). El MCP sigue **sin puerto de host** (Principio X).
   Ver [`specs/019-pago-transferencia-stepup`](specs/019-pago-transferencia-stepup/spec.md) y
   [`specs/020-pago-reserva-y-vinculo`](specs/020-pago-reserva-y-vinculo/spec.md) (reserva/captura en el core).
-- **Step-up de pago (Device Grant + node-oidc-provider) retirado** (`[029]`): la autorización fuerte
-  out-of-band del pago —Device Authorization Grant, authorization server de borde `pago-stepup-as`,
-  verificación de binding e identidad del autorizador (features `024`/`025`)— se **retiró por completo**
-  porque nunca cerró en vivo y era frágil. El pago conserva el gate de confirmación de dos pasos
-  (`preparar`/`confirmar` + `payment_id`) y la reserva/captura del core, pero **pierde** el segundo factor.
-  Es una **regresión de seguridad** registrada honestamente (**SEC-019**; **SEC-015 regresada**, **SEC-018
-  cerrada por eliminación**, **SEC-016 sigue cerrada**). Solo entorno de prueba. Ver
-  [`specs/029-retiro-device-flow-oidc`](specs/029-retiro-device-flow-oidc/spec.md).
+- **Step-up de pago retirado y re-introducido por enlace** (`[029]` → `[030]`): `029` retiró el step-up
+  frágil basado en Device Grant + node-oidc-provider (regresión SEC-019). `030` **re-introduce la
+  autorización fuerte** por un camino estándar y cerrable: **Authorization Code + PAR + PKCE + private_key_jwt
+  sobre Keycloak**, con el **banco (core) como cliente OAuth** y un **borde fino + nginx** (2 rutas públicas)
+  que recibe el navegador. El cliente aprueba abriendo un enlace, se autentica con factor fuerte y el banco
+  verifica a la vuelta —offline, fail-closed— el **binding** (`state`↔reserva), la **identidad** (`sub`==dueño),
+  el **`acr`** y el **`iss`**, antes de **autorizar+capturar** atómico. El enlace lo intercepta el cliente del
+  agente (nunca el modelo); el MCP sigue **sin puerto**. Como Keycloak no tiene RAR, el detalle no viaja al AS:
+  el binding lo sostiene el banco (residual **SEC-021**). **Cierra SEC-019, re-cierra SEC-015**; abre SEC-020/021.
+  Verificado **offline** con un AS fake; el flujo vivo se difiere al quickstart. Ver
+  [`specs/030-pago-stepup-authcode-par`](specs/030-pago-stepup-authcode-par/spec.md).
 - **Transferencias habilitadas en el agente** (`[022]`): se retira del system prompt la restricción de
   "solo lectura / no transferencias" y se generaliza el gate de confirmación (Principio VIII) a
   **cualquier acción con efecto**, sin nombrar tools (Principio I). El backend y las tools de pago ya
@@ -224,11 +227,17 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger:
-docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
-#    [029] El step-up de pago (Device Grant + authorization server de borde) fue RETIRADO: ya no hay
-#     servicio `pago-stepup-as` ni prerrequisitos de TLS/hosts para transferencias. El pago se confirma con
-#     el gate de dos pasos (preparar/confirmar + payment_id), sin aprobación out-of-band (WARNING.MD → SEC-019).
+# 0) [030] Para transferencias con autorización por enlace (opcional, solo flujo vivo): cert TLS del borde y
+#    una entrada en /etc/hosts para que el navegador resuelva el borde y Keycloak:
+./src/pagos_borde/nginx/tls/gen-cert.sh
+echo "127.0.0.1  pagos.manubank.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
+
+# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger + el borde de pagos:
+docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger pagos-borde pagos-borde-app
+#    [030] pagos-borde (nginx + app fino) recibe el navegador para la autorización fuerte del pago (Auth Code
+#     + PAR + PKCE sobre Keycloak; el banco/core es el cliente OAuth). Expone SOLO 2 rutas (TLS :9007), NO es
+#     target del gateway; el MCP sigue sin puerto. ⚠️ integración viva no validada (AS fake offline; ver quickstart).
 #    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
 #     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
@@ -253,10 +262,11 @@ export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-
 #    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
-#    [022]/[029] Pago/transferencia (operación con efecto). El agente prepara el pago (reserva en el core),
-#    resume origen/beneficiario ENMASCARADOS e importe y PIDE CONFIRMACIÓN explícita; al confirmar, el MCP
-#    captura directo en el core por payment_id (débito durable, idempotente). [029] Sin autorización
-#    out-of-band: no se abre navegador ni enlace (step-up retirado; WARNING.MD → SEC-019). Requiere TTY (-it):
+#    [022]/[030] Pago/transferencia (operación con efecto). El agente prepara el pago (reserva en el core),
+#    resume origen/beneficiario ENMASCARADOS e importe y PIDE CONFIRMACIÓN explícita; al confirmar, el CLIENTE
+#    (no el LLM) valida y muestra el ENLACE del borde (https://pagos.manubank.test/pagar/...), lo abres, te
+#    autenticas con factor fuerte y apruebas; el banco verifica y captura, y el agente informa el folio.
+#    [030] Requiere el borde levantado (paso 0/1); offline el flujo se prueba con el AS fake. Requiere TTY (-it):
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo"
 
 # 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
@@ -292,6 +302,57 @@ tú> salir
 <http://localhost:15000/ui>. Readiness: `curl -sf http://localhost:15021/healthz/ready`.
 
 Para parar y limpiar: `docker compose down -v`.
+
+### Probar el pago por enlace (`[030]`)
+
+La autorización fuerte del pago (Auth Code + PAR + PKCE sobre Keycloak, con el **banco/core como cliente
+OAuth** y un **borde fino + nginx** para el navegador) se prueba en dos niveles.
+
+**A) Offline, sin red (lo verificado en CI):** el núcleo —verificación del `state` de un solo uso, `iss`,
+token, binding `state`↔reserva, `sub`==dueño y `acr`, y la captura atómica— se prueba con un **AS fake**
+(`ClienteOIDCFake`), sin Keycloak ni navegador:
+
+```bash
+# Step-up del banco (camino feliz + negativas: iss/sub/acr/token/state) y el borde (relay + 2 rutas):
+.venv/bin/python -m pytest -q tests/unit/test_core_autorizacion.py tests/contract/test_borde_pagos.py
+# Flujo pollable del MCP y del wrapper del agente (enlace fuera del LLM) + reserva/captura:
+.venv/bin/python -m pytest -q tests/contract/test_mcp_pagos.py tests/contract/test_agent_tool_pagos.py \
+  tests/integration/test_sec016_reserva.py tests/evals/estructurales/test_principio_viii_pago.py
+```
+
+Esperado: todo verde. Cubre US1 (pago completo), US2 (solo ese pago/dueño), US3 (frontera) y US4
+(idempotencia). El `acr` insuficiente, el `iss` ajeno y el `state` reusado se ejercitan con dobles (no hay
+MFA real en el Keycloak del demo — **SEC-021**).
+
+**B) Servicio del borde aislado (sin Keycloak):** levanta solo el borde + el core y comprueba que nginx
+expone **exactamente** dos rutas con TLS:
+
+```bash
+./src/pagos_borde/nginx/tls/gen-cert.sh                 # cert self-signed (demo, SEC-020)
+docker compose up -d --build core-cuentas keycloak pagos-borde-app pagos-borde
+# El enlace por pago (el core responde 404/410 si el payment_id no existe aún → "enlace no válido"):
+curl -k https://localhost:9007/pagar/pay_demo           # 200 con la página del banco si hay reserva
+curl -k -o /dev/null -w "%{http_code}\n" https://localhost:9007/otra-ruta   # 404 (superficie mínima)
+```
+
+**C) Flujo vivo end-to-end (agente → enlace → login fuerte → captura):** requiere el stack completo,
+`ANTHROPIC_API_KEY` y un navegador. Sigue los pasos 0–3 de arriba (incluye `pagos-borde`), luego en el REPL:
+
+```bash
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
+# tú> transfiere 500 soles a la cuenta 0099-8877-6655-4321, concepto alquiler
+#  → el agente prepara, muestra importe + beneficiario ENMASCARADO y pide confirmar;
+#  → al confirmar, el CLIENTE imprime el enlace https://pagos.manubank.test/pagar/<payment_id>
+#    (el modelo NUNCA lo ve); lo abres, inicias sesión en Keycloak con factor fuerte y apruebas;
+#  → el banco verifica (binding/sub/acr/iss/state) y captura; el agente informa el folio.
+```
+
+⚠️ **Integración viva no validada** (scaffold, como `024`/`025`): el cliente `core-pago-cliente` del realm
+usa `private_key_jwt` y PAR, y el split front/backchannel de Keycloak (`localhost:8081` navegador vs
+`keycloak:8080` backchannel) puede requerir ajuste en la 1.ª corrida. Si falta la clave privada del cliente
+(`MANUBANK_PAGO_CLIENTE_CLAVE_PATH` vacío), el core usa el **AS fake** y el flujo vivo no completa el login
+real. Brechas del demo: **SEC-020** (borde/nginx/TLS/clave) y **SEC-021** (`acr` residual + binding del lado
+del banco). Ver [`specs/030-pago-stepup-authcode-par/quickstart.md`](specs/030-pago-stepup-authcode-par/quickstart.md).
 
 ### Solución de problemas
 
@@ -402,12 +463,13 @@ almacén en memoria y reloj inyectado):
   tests/contract/test_mcp_resource_server.py tests/contract/test_gateway_config_obo.py \
   tests/contract/test_realm_obo.py tests/evals/estructurales/test_obo_rechazos.py \
   tests/integration/test_sec002_datos_en_claro.py tests/integration/test_sec005_scope_vault.py
-# [019]/[029] pago/transferencia: núcleo MCP, tool del agente (routing puro), gate VIII y SEC-004
+# [019]/[030] pago/transferencia: núcleo MCP (pollable), tool del agente (enlace fuera del LLM), gate VIII, SEC-004
 .venv/bin/python -m pytest tests/unit/test_almacen_intents.py \
   tests/contract/test_mcp_pagos.py tests/contract/test_agent_tool_pagos.py \
   tests/integration/test_sec004_pago_en_claro.py tests/evals/estructurales/test_principio_viii_pago.py
-# [020]/[029] reserva/captura en el core (SEC-016; el binding/step-up de SEC-015 fue retirado por 029)
-.venv/bin/python -m pytest tests/unit/test_core_reservas.py tests/integration/test_sec016_reserva.py
+# [020]/[030] reserva/captura en el core (SEC-016) + step-up por enlace del banco (binding/iss/sub/acr/state, SEC-015/019)
+.venv/bin/python -m pytest tests/unit/test_core_reservas.py tests/integration/test_sec016_reserva.py \
+  tests/unit/test_core_autorizacion.py tests/contract/test_borde_pagos.py
 # [021] core de cuentas (microservicio FastAPI + SQLite): lógica de negocio, contrato HTTP,
 #       resource-server (Principio X) y drop-in del MCP contra el core real
 .venv/bin/python -m pytest tests/unit/test_core_servicio.py tests/contract/test_core_cuentas_api.py \

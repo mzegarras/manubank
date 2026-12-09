@@ -43,13 +43,16 @@ def enmascarar(valor: str) -> str:
 
 
 class EstadoIntent(str, Enum):
-    """Máquina de estados del intent de pago (specs/029 data-model §2).
+    """Máquina de estados del intent de pago (specs/030 data-model §3).
 
-    [029] Retirado el step-up: no hay autorización out-of-band, así que no existen estados intermedios
-    de autorización. `confirmar_pago` captura directo desde `pendiente`.
+    [029] retiró el step-up. [030] lo re-introdujo por enlace: `pendiente` → (1.ª confirmar: emite enlace)
+    → `autorizando` → (el banco captura a la vuelta; el MCP lo ve sondeando) → `ejecutado`; o `expirado`.
     """
 
     pendiente = "pendiente"  # preparado, aún sin confirmar
+    autorizando = (
+        "autorizando"  # [030] enlace emitido; a la espera de la aprobación fuerte (polling)
+    )
     ejecutado = "ejecutado"  # pago aplicado en el core (folio fijado)
     expirado = "expirado"  # el intento/reserva expiró por TTL antes de confirmarse
 

@@ -66,12 +66,17 @@ MENSAJES: dict[str, dict[str, str]] = {
         "no_autenticado": _GENERICO_NO_AUTENTICADO,
         "error_origen": _GENERICO_ERROR,
     },
-    # [019] Capacidad de pagos (preparar/confirmar). [029] Step-up retirado: `confirmar_pago` captura
-    # directo (sin URL ni autorización out-of-band). `no_pertenece` es indistinguible (origen/`payment_id`
-    # ajeno o inexistente).
+    # [019] Capacidad de pagos (preparar/confirmar). [030] Re-introducida la autorización fuerte por enlace:
+    # `requiere_autorizacion` lleva la URL (la consume el cliente, no el LLM); `pago_pendiente` mientras el
+    # cliente aprueba. `no_pertenece` es indistinguible (origen/`payment_id` ajeno o inexistente).
     "pagos": {
         "pago_preparado": "Se preparó el pago; falta la confirmación del cliente.",
+        "requiere_autorizacion": (
+            "El pago requiere autorización del cliente en el navegador antes de ejecutarse."
+        ),
+        "pago_pendiente": "El pago está a la espera de la autorización del cliente.",
         "pago_realizado": "Se ejecutó el pago.",
+        "pago_rechazado": "La autorización no se completó; no se ejecutó. Vuelve a prepararlo.",
         "pago_expirado": "El pago preparado expiró; vuelve a prepararlo.",
         "datos_invalidos": "Los datos del pago no son válidos; revísalos y vuelve a intentarlo.",
         "fondos_insuficientes": "La cuenta no tiene saldo suficiente para este pago.",

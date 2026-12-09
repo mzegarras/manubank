@@ -73,8 +73,28 @@ class Config:
     mcp_max_connections: int
     mcp_max_keepalive: int
     # [019] Pago/transferencia. `pago_intent_ttl_segundos`: vida del intent de pago (gate/idempotencia,
-    # Principio VIII). [029] Retirado el step-up: ya no hay AS, allowlist de URL ni *polling* del cliente.
+    # Principio VIII). [029] Retirado el step-up directo. [030] Re-introducido por enlace (Auth Code + PAR
+    # sobre Keycloak, banco como cliente): el agente arma el enlace del borde y hace *polling* de confirmar.
     pago_intent_ttl_segundos: int
+    # [030] Autorización fuerte por enlace:
+    pago_borde_url: (
+        str | None
+    )  # base del borde de pagos (p. ej. https://pagos.manubank.test); None ⇒ sin enlace
+    pago_dominios_permitidos: tuple[
+        str, ...
+    ]  # allowlist del host del enlace (HTTPS + dominio); vacía ⇒ fail-closed
+    pago_poll_seg: float  # cadencia del *polling* del cliente del agente
+    pago_poll_max_seg: float  # tope de espera del *polling*
+    # [030] Cliente OAuth del CORE para el step-up (private_key_jwt + PAR + acr). Vacío ⇒ el core usa el AS fake.
+    pago_cliente_id: (
+        str | None
+    )  # client_id del core-como-cliente en Keycloak (p. ej. core-pago-cliente)
+    pago_cliente_clave_path: (
+        str | None
+    )  # ruta de la clave privada PEM para el client-assertion (RFC 7523)
+    pago_redirect_uri: str | None  # redirect_uri registrado (el callback del borde)
+    pago_acr_exigido: str  # nivel de autenticación mínimo exigido al autorizador
+    pago_auth_ttl_segundos: int  # vigencia de la solicitud de autorización (≤ TTL de la reserva)
 
     @property
     def jwt_verificar_firma(self) -> bool:
@@ -159,4 +179,17 @@ def cargar_config() -> Config:
         mcp_max_keepalive=int(os.getenv("MANUBANK_MCP_MAX_KEEPALIVE", "50")),
         # [019] Pago/transferencia. [029] Retirado el step-up: solo queda el TTL del intent de pago.
         pago_intent_ttl_segundos=int(os.getenv("MANUBANK_PAGO_INTENT_TTL_SEGUNDOS", "600")),
+        pago_borde_url=(os.getenv("MANUBANK_PAGO_BORDE_URL") or None),
+        pago_dominios_permitidos=tuple(
+            d.strip()
+            for d in os.getenv("MANUBANK_PAGO_DOMINIOS_PERMITIDOS", "").split(",")
+            if d.strip()
+        ),
+        pago_poll_seg=float(os.getenv("MANUBANK_PAGO_POLL_SEG", "3")),
+        pago_poll_max_seg=float(os.getenv("MANUBANK_PAGO_POLL_MAX_SEG", "300")),
+        pago_cliente_id=(os.getenv("MANUBANK_PAGO_CLIENTE_ID") or None),
+        pago_cliente_clave_path=(os.getenv("MANUBANK_PAGO_CLIENTE_CLAVE_PATH") or None),
+        pago_redirect_uri=(os.getenv("MANUBANK_PAGO_REDIRECT_URI") or None),
+        pago_acr_exigido=os.getenv("MANUBANK_PAGO_ACR_EXIGIDO", "strong"),
+        pago_auth_ttl_segundos=int(os.getenv("MANUBANK_PAGO_AUTH_TTL_SEGUNDOS", "300")),
     )

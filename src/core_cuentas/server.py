@@ -25,7 +25,8 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, Header, HTTPException, Query
 
 from src.core_cuentas import db, seed, seguridad
-from src.core_cuentas.models import ReservaIn
+from src.core_cuentas.cliente_oidc import ClienteOIDCFake, ClienteOIDCHttp
+from src.core_cuentas.models import ReservaIn, VueltaIn
 from src.core_cuentas.repositorio import Repositorio
 from src.core_cuentas.servicio import FondosInsuficientes, OperacionInvalida, Servicio
 from src.shared import auditoria
@@ -55,8 +56,31 @@ def _inicializar() -> None:
             seed.sembrar_si_vacia(con)
         repo = Repositorio(con)
         ttl = int(os.getenv("MANUBANK_CORE_RESERVA_TTL_SEGUNDOS", "600"))
+        # [030] Cliente OAuth del step-up: real contra Keycloak si hay client_id + clave + issuer; si no,
+        # AS fake (demo/pruebas sin red). El `iss` esperado del callback es el issuer del realm.
+        if config.pago_cliente_id and config.pago_cliente_clave_path and config.oidc_issuer:
+            from pathlib import Path
+
+            oidc = ClienteOIDCHttp(
+                issuer=config.oidc_issuer,
+                jwks_url=config.jwks_url_efectiva or "",
+                client_id=config.pago_cliente_id,
+                clave_privada_pem=Path(config.pago_cliente_clave_path).read_text(encoding="utf-8"),
+                redirect_uri=config.pago_redirect_uri or "",
+            )
+        else:
+            oidc = ClienteOIDCFake(
+                issuer=config.oidc_issuer or "https://keycloak.test/realms/manubank"
+            )
         _estado["repo"] = repo
-        _estado["servicio"] = Servicio(repo, ttl_seg=ttl)
+        _estado["servicio"] = Servicio(
+            repo,
+            ttl_seg=ttl,
+            cliente_oidc=oidc,
+            issuer_esperado=config.oidc_issuer,
+            acr_exigido=config.pago_acr_exigido,
+            auth_ttl_seg=config.pago_auth_ttl_segundos,
+        )
         _estado["verificador"] = seguridad.construir_verificador(config)
         _estado["exigir_obo"] = config.app_token_audience is not None
 
@@ -233,6 +257,66 @@ def post_cancelacion(
         capacidad="core:pagos:cancelar",
     )
     return {"estado": "cerrada"}
+
+
+# ---- Step-up por enlace [030]: el banco como cliente OAuth -------------------
+
+
+@app.post("/cuentas/pagos/reservas/{payment_id}/autorizacion")
+def post_autorizacion(
+    payment_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """[030] Inicia la autorización fuerte (lo llama el borde). Devuelve la URL de Keycloak + el detalle
+    enmascarado para la página del banco. Auditoría sin PII (nunca URL/importe/beneficiario)."""
+    ctx = _ctx(authorization, "core:pagos:autorizar")
+    try:
+        datos = _servicio().iniciar_autorizacion(sub=ctx.sub, payment_id=payment_id)
+    except OperacionInvalida as exc:
+        raise HTTPException(status_code=exc.codigo, detail="OPERACION_INVALIDA") from exc
+    auditoria.registrar(
+        contexto=ctx,
+        operacion="core.iniciar_autorizacion",
+        resultado="ok",
+        num_items=0,
+        timestamp=_now_iso(),
+        capacidad="core:pagos:autorizar",
+    )
+    return datos
+
+
+@app.post("/cuentas/pagos/autorizacion/vuelta")
+def post_vuelta(
+    cuerpo: VueltaIn,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """[030] Procesa la vuelta de la aprobación (lo llama el borde): verifica (state/iss/token/binding/
+    sub/acr/un-solo-uso) y, si todo coincide, autoriza+captura atómico. Devuelve SOLO el resultado.
+    """
+    ctx = _ctx(authorization, "core:pagos:autorizar")
+    resultado = _servicio().procesar_vuelta(code=cuerpo.code, state=cuerpo.state, iss=cuerpo.iss)
+    auditoria.registrar(
+        contexto=ctx,
+        operacion="core.procesar_vuelta",
+        resultado="pago_realizado" if resultado == "aprobado" else "pago_rechazado",
+        num_items=0,
+        timestamp=_now_iso(),
+        capacidad="core:pagos:autorizar",
+    )
+    return {"resultado": resultado}
+
+
+@app.get("/cuentas/pagos/reservas/{payment_id}")
+def get_reserva(
+    payment_id: str,
+    authorization: str | None = Header(default=None),
+) -> dict:
+    """[030] Estado de la reserva del dueño para el *polling* del MCP. 404 si ajena/inexistente."""
+    ctx = _ctx(authorization, "core:pagos:leer")
+    estado = _servicio().estado_reserva(sub=ctx.sub, payment_id=payment_id)
+    if estado is None:
+        raise HTTPException(status_code=404, detail="NO_ENCONTRADA")
+    return estado
 
 
 if __name__ == "__main__":
