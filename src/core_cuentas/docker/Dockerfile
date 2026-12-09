@@ -7,11 +7,13 @@ WORKDIR /app
 
 # Dependencias del servicio (HTTP FastAPI + verificación OIDC RS256). SQLite es stdlib (sin dep).
 # pyjwt[crypto]: la verificación OIDC del token delegado usa RS256 ([017]/[018]) y requiere cryptography.
+# [030] httpx: el core es además CLIENTE OAuth del step-up (PAR + canje de código contra Keycloak).
 RUN pip install --no-cache-dir \
     "pydantic>=2" \
     "pyjwt[crypto]>=2.8" \
     "fastapi>=0.110" \
-    "uvicorn>=0.29"
+    "uvicorn>=0.29" \
+    "httpx>=0.27"
 
 # Código fuente (src/shared es compartido).
 COPY src ./src
