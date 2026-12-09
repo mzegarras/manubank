@@ -25,7 +25,11 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, Header, HTTPException, Query
 
 from src.core_cuentas import db, seed, seguridad
-from src.core_cuentas.cliente_oidc import ClienteOIDCFake, ClienteOIDCHttp
+from src.core_cuentas.cliente_oidc import (
+    AutorizacionNoDisponible,
+    ClienteOIDCFake,
+    ClienteOIDCHttp,
+)
 from src.core_cuentas.models import ReservaIn, VueltaIn
 from src.core_cuentas.repositorio import Repositorio
 from src.core_cuentas.servicio import FondosInsuficientes, OperacionInvalida, Servicio
@@ -278,6 +282,9 @@ def post_autorizacion(payment_id: str) -> dict:
         datos = _servicio().iniciar_autorizacion(payment_id=payment_id)
     except OperacionInvalida as exc:
         raise HTTPException(status_code=exc.codigo, detail="OPERACION_INVALIDA") from exc
+    except AutorizacionNoDisponible as exc:
+        # El authorization server (PAR) no respondió / rechazó. Log del motivo real, sin 500 opaco.
+        raise HTTPException(status_code=502, detail=f"AS_NO_DISPONIBLE: {exc}") from exc
     auditoria.registrar(
         contexto=None,
         operacion="core.iniciar_autorizacion",

@@ -113,22 +113,24 @@ class ClienteOIDCHttp:
     def iniciar(self, *, state: str, code_challenge: str, acr_values: str) -> str:
         import httpx
 
+        data = {
+            "response_type": "code",
+            "redirect_uri": self._redirect_uri,
+            "scope": "openid",
+            "state": state,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            **self._auth_params(),
+        }
+        if (
+            acr_values
+        ):  # omitir si está vacío: Keycloak rechaza un acr_values vacío (SEC-021 → acr off)
+            data["acr_values"] = acr_values
         try:
-            resp = self._cliente().post(
-                self._par_endpoint(),
-                data={
-                    "response_type": "code",
-                    "redirect_uri": self._redirect_uri,
-                    "scope": "openid",
-                    "state": state,
-                    "code_challenge": code_challenge,
-                    "code_challenge_method": "S256",
-                    "acr_values": acr_values,
-                    **self._auth_params(),
-                },
-                timeout=self._timeout,
-            )
-            resp.raise_for_status()
+            resp = self._cliente().post(self._par_endpoint(), data=data, timeout=self._timeout)
+            if resp.status_code >= 400:
+                # Deja visible el motivo real de Keycloak (p. ej. 'invalid_client', 'invalid_redirect_uri').
+                raise AutorizacionNoDisponible(f"PAR {resp.status_code}: {resp.text[:300]}")
             request_uri = resp.json()["request_uri"]
         except (httpx.HTTPError, KeyError, ValueError) as exc:
             raise AutorizacionNoDisponible(f"PAR falló: {exc}") from exc
