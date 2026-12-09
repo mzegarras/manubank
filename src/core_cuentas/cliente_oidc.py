@@ -53,8 +53,9 @@ class ClienteOIDCHttp:
         issuer: str,
         jwks_url: str,
         client_id: str,
-        clave_privada_pem: str,
         redirect_uri: str,
+        clave_privada_pem: str | None = None,
+        client_secret: str | None = None,
         http=None,
         timeout: float = 5.0,
     ) -> None:
@@ -62,9 +63,21 @@ class ClienteOIDCHttp:
         self._jwks_url = jwks_url
         self._client_id = client_id
         self._clave = clave_privada_pem
+        self._client_secret = client_secret
         self._redirect_uri = redirect_uri
         self._http = http
         self._timeout = timeout
+
+    def _auth_params(self) -> dict:
+        """Parámetros de autenticación del cliente para PAR/token: `client_secret` (demo) si está
+        configurado; si no, `private_key_jwt` (prod, RFC 7523)."""
+        if self._client_secret:
+            return {"client_id": self._client_id, "client_secret": self._client_secret}
+        return {
+            "client_id": self._client_id,
+            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
+            "client_assertion": self._client_assertion(self._issuer),
+        }
 
     def _par_endpoint(self) -> str:
         return f"{self._issuer}/protocol/openid-connect/ext/par/request"
@@ -104,7 +117,6 @@ class ClienteOIDCHttp:
             resp = self._cliente().post(
                 self._par_endpoint(),
                 data={
-                    "client_id": self._client_id,
                     "response_type": "code",
                     "redirect_uri": self._redirect_uri,
                     "scope": "openid",
@@ -112,10 +124,7 @@ class ClienteOIDCHttp:
                     "code_challenge": code_challenge,
                     "code_challenge_method": "S256",
                     "acr_values": acr_values,
-                    "client_assertion_type": (
-                        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-                    ),
-                    "client_assertion": self._client_assertion(self._issuer),
+                    **self._auth_params(),
                 },
                 timeout=self._timeout,
             )
@@ -138,11 +147,7 @@ class ClienteOIDCHttp:
                     "code": code,
                     "redirect_uri": self._redirect_uri,
                     "code_verifier": code_verifier,
-                    "client_id": self._client_id,
-                    "client_assertion_type": (
-                        "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
-                    ),
-                    "client_assertion": self._client_assertion(self._issuer),
+                    **self._auth_params(),
                 },
                 timeout=self._timeout,
             )

@@ -214,8 +214,9 @@ class Servicio:
             if claims.sub != reserva["sub"]:
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
-            # (d) nivel de autenticación (acr) suficiente.
-            if claims.acr != reserva["acr_exigido"]:
+            # (d) nivel de autenticación (acr) suficiente. [030] Si `acr_exigido` está vacío, se omite
+            # (el IdP del demo da un solo nivel, SEC-021); con un valor concreto se exige coincidencia.
+            if reserva["acr_exigido"] and claims.acr != reserva["acr_exigido"]:
                 self._repo.marcar_estado(payment_id, "cerrada")
                 return "rechazado"
             # Binding + fondos + captura atómica.

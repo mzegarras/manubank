@@ -442,14 +442,13 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
-      "clientAuthenticatorType": "client-jwt",
+      "clientAuthenticatorType": "client-secret",
+      "secret": "secreto-core-pago-prueba",
       "redirectUris": ["https://pagos.manubank.test:9007/callback"],
       "webOrigins": ["+"],
       "attributes": {
         "require.pushed.authorization.requests": "true",
-        "pkce.code.challenge.method": "S256",
-        "token.endpoint.auth.signing.alg": "RS256",
-        "use.jwks.url": "false"
+        "pkce.code.challenge.method": "S256"
       }
     }
   ],

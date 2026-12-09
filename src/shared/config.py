@@ -91,7 +91,10 @@ class Config:
     )  # client_id del core-como-cliente en Keycloak (p. ej. core-pago-cliente)
     pago_cliente_clave_path: (
         str | None
-    )  # ruta de la clave privada PEM para el client-assertion (RFC 7523)
+    )  # ruta de la clave privada PEM para el client-assertion (RFC 7523, prod)
+    pago_cliente_secret: (
+        str | None
+    )  # [030] secreto del cliente (demo): si está, se usa client-secret en vez de private_key_jwt
     pago_redirect_uri: str | None  # redirect_uri registrado (el callback del borde)
     pago_acr_exigido: str  # nivel de autenticación mínimo exigido al autorizador
     pago_auth_ttl_segundos: int  # vigencia de la solicitud de autorización (≤ TTL de la reserva)
@@ -189,6 +192,7 @@ def cargar_config() -> Config:
         pago_poll_max_seg=float(os.getenv("MANUBANK_PAGO_POLL_MAX_SEG", "300")),
         pago_cliente_id=(os.getenv("MANUBANK_PAGO_CLIENTE_ID") or None),
         pago_cliente_clave_path=(os.getenv("MANUBANK_PAGO_CLIENTE_CLAVE_PATH") or None),
+        pago_cliente_secret=(os.getenv("MANUBANK_PAGO_CLIENTE_SECRET") or None),
         pago_redirect_uri=(os.getenv("MANUBANK_PAGO_REDIRECT_URI") or None),
         pago_acr_exigido=os.getenv("MANUBANK_PAGO_ACR_EXIGIDO", "strong"),
         pago_auth_ttl_segundos=int(os.getenv("MANUBANK_PAGO_AUTH_TTL_SEGUNDOS", "300")),

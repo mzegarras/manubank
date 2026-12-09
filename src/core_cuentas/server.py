@@ -56,17 +56,22 @@ def _inicializar() -> None:
             seed.sembrar_si_vacia(con)
         repo = Repositorio(con)
         ttl = int(os.getenv("MANUBANK_CORE_RESERVA_TTL_SEGUNDOS", "600"))
-        # [030] Cliente OAuth del step-up: real contra Keycloak si hay client_id + clave + issuer; si no,
-        # AS fake (demo/pruebas sin red). El `iss` esperado del callback es el issuer del realm.
-        if config.pago_cliente_id and config.pago_cliente_clave_path and config.oidc_issuer:
-            from pathlib import Path
+        # [030] Cliente OAuth del step-up: real contra Keycloak si hay client_id + credencial (secreto o
+        # clave) + issuer; si no, AS fake (demo offline). El `iss` esperado del callback es el issuer del realm.
+        _cred = config.pago_cliente_secret or config.pago_cliente_clave_path
+        if config.pago_cliente_id and _cred and config.oidc_issuer:
+            clave = None
+            if config.pago_cliente_clave_path:
+                from pathlib import Path
 
+                clave = Path(config.pago_cliente_clave_path).read_text(encoding="utf-8")
             oidc = ClienteOIDCHttp(
                 issuer=config.oidc_issuer,
                 jwks_url=config.jwks_url_efectiva or "",
                 client_id=config.pago_cliente_id,
-                clave_privada_pem=Path(config.pago_cliente_clave_path).read_text(encoding="utf-8"),
                 redirect_uri=config.pago_redirect_uri or "",
+                client_secret=config.pago_cliente_secret,
+                clave_privada_pem=clave,
             )
         else:
             oidc = ClienteOIDCFake(

@@ -154,6 +154,14 @@ services:
       # APP_TOKEN_AUDIENCE SIN setear ⇒ modo relajado (no exige aud=manubank-core ni scope): SEC-017.
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      # [030] El core es el CLIENTE OAuth del step-up de pago. Con estas vars usa Keycloak REAL (Auth Code +
+      # PAR + PKCE, client-secret en el demo); sin ellas usa el AS fake. `acr` vacío ⇒ no se exige nivel
+      # (el Keycloak del demo da un solo nivel, SEC-021). El backchannel va a keycloak:8080 (multi-homeado
+      # en manubank-core); el redirect es el callback del borde (navegador → :9007).
+      MANUBANK_PAGO_CLIENTE_ID: ${MANUBANK_PAGO_CLIENTE_ID:-core-pago-cliente}
+      MANUBANK_PAGO_CLIENTE_SECRET: ${MANUBANK_PAGO_CLIENTE_SECRET:-secreto-core-pago-prueba}
+      MANUBANK_PAGO_REDIRECT_URI: ${MANUBANK_PAGO_REDIRECT_URI:-https://pagos.manubank.test:9007/callback}
+      MANUBANK_PAGO_ACR_EXIGIDO: ${MANUBANK_PAGO_ACR_EXIGIDO:-}
     # Sin `ports:` a propósito (Principio X): sin puerto de host; depuración vía `docker exec`.
     volumes:
       - core-cuentas-datos:/data
