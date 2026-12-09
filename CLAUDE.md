@@ -424,9 +424,14 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `shared/seguridad/url_allowlist.py`, revividos) intercepta el enlace (HTTPS+allowlist) — **nunca** al LLM.
   Identidad: mismo realm emite JWT de usuario y token de step-up ⇒ `sub` coincide nativo (sin brokering de
   `025`). **Cierra SEC-019, re-cierra SEC-015**; abre **SEC-020** (borde/nginx/TLS/clave) y **SEC-021** (`acr`
-  residual + AS no atestigua detalle). Suite **verde offline** con un **AS fake** (`ClienteOIDCFake`); la
-  integración viva (Keycloak PAR/private_key_jwt/acr + navegador + nginx) se **difiere al quickstart** (scaffold
-  no validado, como `024`/`025`). Alcance solo `mcp-cuentas`. `[030]`
+  residual + AS no atestigua detalle). Suite **verde offline** con un **AS fake** (`ClienteOIDCFake`). La
+  **integración viva SÍ se validó end-to-end** (a diferencia de `024`/`025`): PAR → login fuerte en Keycloak →
+  callback → verificación → captura con débito durable y folio. Para que funcione en vivo (ya cableado en el
+  repo): **httpx en la imagen del core** (es cliente OAuth), el enlace con el **puerto publicado `:9007`**, el
+  cliente `core-pago-cliente` **client-secret + PAR + PKCE + mapper `oidc-sub-mapper`** (el realm trae su propia
+  lista de `clientScopes`, así que Keycloak no crea el scope `basic` que aportaría el `sub` → hay que añadir el
+  mapper de `sub` al cliente), y el canje por `payment_id` (iniciar no exige identidad; el `sub`==dueño se
+  verifica en la vuelta). Alcance solo `mcp-cuentas`. `[030]`
 
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.

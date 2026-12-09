@@ -68,7 +68,7 @@ Agente conversacional bancario construido **módulo a módulo**, cuyo objetivo r
   el **`acr`** y el **`iss`**, antes de **autorizar+capturar** atómico. El enlace lo intercepta el cliente del
   agente (nunca el modelo); el MCP sigue **sin puerto**. Como Keycloak no tiene RAR, el detalle no viaja al AS:
   el binding lo sostiene el banco (residual **SEC-021**). **Cierra SEC-019, re-cierra SEC-015**; abre SEC-020/021.
-  Verificado **offline** con un AS fake; el flujo vivo se difiere al quickstart. Ver
+  Verificado **offline** (AS fake) **y en vivo end-to-end** (PAR → login fuerte en Keycloak → captura con folio). Ver
   [`specs/030-pago-stepup-authcode-par`](specs/030-pago-stepup-authcode-par/spec.md).
 - **Transferencias habilitadas en el agente** (`[022]`): se retira del system prompt la restricción de
   "solo lectura / no transferencias" y se generaliza el gate de confirmación (Principio VIII) a
@@ -257,7 +257,8 @@ docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-
 #     autorización fuerte del pago y relayan al core; exponen SOLO 2 rutas, NO son target del gateway, el MCP
 #     sigue sin puerto. Para abrir el enlace en el navegador hace falta además /etc/hosts (una vez) → ver el
 #     flujo 5 / "Probar el pago por enlace [030]" → C.1.
-#     ⚠️ Integración viva no validada (scaffold): sin la clave del cliente Keycloak, el core usa el AS fake.
+#     [030] Integración viva VALIDADA end-to-end (PAR + login fuerte + captura). El core es cliente OAuth
+#     con client-secret; el cliente `core-pago-cliente` del realm trae PAR+PKCE+mapper de `sub`.
 #    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
 #     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
@@ -382,12 +383,18 @@ docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 #  → el banco verifica (binding/sub/acr/iss/state) y captura; el agente informa el folio.
 ```
 
-⚠️ **Integración viva no validada** (scaffold, como `024`/`025`): el cliente `core-pago-cliente` del realm
-usa `private_key_jwt` y PAR, y el split front/backchannel de Keycloak (`localhost:8081` navegador vs
-`keycloak:8080` backchannel) puede requerir ajuste en la 1.ª corrida. Si falta la clave privada del cliente
-(`MANUBANK_PAGO_CLIENTE_CLAVE_PATH` vacío), el core usa el **AS fake** y el flujo vivo no completa el login
-real. Brechas del demo: **SEC-020** (borde/nginx/TLS/clave) y **SEC-021** (`acr` residual + binding del lado
-del banco). Ver [`specs/030-pago-stepup-authcode-par/quickstart.md`](specs/030-pago-stepup-authcode-par/quickstart.md).
+✅ **Integración viva validada end-to-end** (a diferencia de `024`/`025`, que quedaron en scaffold): PAR →
+login fuerte en Keycloak → callback → verificación (binding `state`↔reserva, `sub`==dueño, `iss`) → captura
+con débito durable y folio. En el demo el cliente `core-pago-cliente` usa **client-secret** (no
+`private_key_jwt`, que queda para producción, FR-003); el realm trae el cliente con **PAR + PKCE + mapper de
+`sub`** (sin ese mapper, Keycloak 26 no incluye `sub` en el token porque el realm no crea el scope `basic`).
+Si dejas vacía la credencial del cliente, el core cae al **AS fake** y el login real no completa. Brechas del
+demo: **SEC-020** (borde/nginx/TLS/secreto del cliente) y **SEC-021** (`acr` residual + binding del lado del
+banco). Ver [`specs/030-pago-stepup-authcode-par/quickstart.md`](specs/030-pago-stepup-authcode-par/quickstart.md).
+
+Notas por si no completa en la 1.ª corrida (lecciones de hoy, ya cableadas en el repo): el enlace usa el
+**puerto publicado `:9007`**; tras `--force-recreate keycloak` **re-mina el JWT y reinicia gateway+MCP** (rotan
+las claves); y recuerda loguearte en el navegador **como `cli-001`** (el `sub` del step-up debe == el dueño).
 
 ### Solución de problemas
 

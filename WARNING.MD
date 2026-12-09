@@ -995,7 +995,7 @@ feature futura. Mientras tanto, la capacidad de pago queda con confirmación de 
 
 ---
 
-## SEC-020 — Superficie del borde de pagos + TLS self-signed + clave del cliente (solo entorno de prueba)
+## SEC-020 — Superficie del borde de pagos + TLS self-signed + secreto del cliente (solo entorno de prueba)
 
 - **Severidad**: Media
 - **Estado**: Aceptada (temporal)
@@ -1003,9 +1003,13 @@ feature futura. Mientras tanto, la capacidad de pago queda con confirmación de 
 - **Feature / módulo**: `030-pago-stepup-authcode-par`; `src/pagos_borde`, `docker-compose.yml`, realm
 - **Principio afectado**: ninguno estructural (clase SEC-006/SEC-012/SEC-018: superficie de prueba sin endurecer).
 
+**Nota — flujo vivo VALIDADO**: el step-up de `030` se probó end-to-end en vivo (PAR → login fuerte en
+Keycloak → callback → verificación → captura con folio); ya **no** es scaffold (a diferencia de `024`/`025`).
+
 **Descripción**: `030` añade un **borde de pagos** público (tras **nginx**) con **dos** rutas (`/pagar/{id}`,
-`/callback`) y **TLS self-signed** para `pagos.manubank.test`, más la **clave privada** del cliente OAuth del
-core (`private_key_jwt`, `core-pago-cliente`) y su secreto de realm de prueba.
+`/callback`) y **TLS self-signed** para `pagos.manubank.test`, más el **secreto** del cliente OAuth del core
+(`core-pago-cliente`, autenticado por **client-secret** en el demo; `private_key_jwt` RFC 7523 queda para
+producción, FR-003) en el realm de prueba.
 **Impacto**: el navegador avisa del certificado; la clave/secretos no están gestionados. Superficie pública
 nueva (acotada a 2 rutas por nginx, INV-030-7). Solo entorno de prueba. El borde es fino (no custodia la
 decisión de cobro: el core verifica todo, INV-030-8) y **no** es target del gateway (INV-030-9).
@@ -1023,9 +1027,10 @@ decisión); revisión de `src/pagos_borde/nginx` (cert self-signed) y del realm 
 - **Principio afectado**: refuerza VIII/IV; residual sobre la *fuerza* del segundo factor y la *atestiguación*
   del detalle.
 
-**Descripción**: (a) El core **verifica el `acr`** del token a la vuelta (fail-closed), pero el Keycloak del
-demo ofrece un **solo nivel**, así que la exigencia **real de MFA** no se prueba en vivo (el caso "`acr`
-insuficiente ⇒ no captura" se cubre con un **doble**). (b) Como Keycloak no soporta RAR nativo (RFC 9396;
+**Descripción**: (a) El core **verifica el `acr`** del token a la vuelta (fail-closed), pero en el demo se
+corre con `MANUBANK_PAGO_ACR_EXIGIDO` **vacío** (el realm no crea el scope `basic`/LoA y Keycloak da un solo
+nivel), así que la comprobación de `acr` se **omite** en vivo; el caso "`acr` insuficiente ⇒ no captura" se
+cubre con un **doble** (test). (b) Como Keycloak no soporta RAR nativo (RFC 9396;
 node-oidc-provider descartado en `029`, extensión Java de `026` revertida), el **AS no atestigua
 importe/beneficiario** en el token: el binding lo sostiene el **banco** (mapa `state`↔reserva + la reserva, que
 es la instrucción) y el importe se muestra en la **página del banco**. Reducción deliberada frente a RAR.
