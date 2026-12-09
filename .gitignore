@@ -48,3 +48,7 @@ CLAUDE.local.md
 
 # [021] BD SQLite del core (no versionar)
 *.db
+
+# [030] Cert self-signed del borde de pagos (demo): se genera con gen-cert.sh, no se versiona.
+src/pagos_borde/nginx/tls/*.crt
+src/pagos_borde/nginx/tls/*.key

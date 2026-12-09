@@ -245,17 +245,16 @@ envía el agente) debe coincidir con `MANUBANK_GATEWAY_API_KEY` (la que exige el
 Este es el flujo real de la arquitectura: el agente pasa por **agentgateway**.
 
 ```bash
-# 0) [030] Para transferencias con autorización por enlace (opcional, solo flujo vivo): cert TLS del borde y
-#    una entrada en /etc/hosts para que el navegador resuelva el borde y Keycloak:
-./src/pagos_borde/nginx/tls/gen-cert.sh
-echo "127.0.0.1  pagos.manubank.test" | sudo tee -a /etc/hosts
-echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
-
-# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger + el borde de pagos:
-docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger pagos-borde pagos-borde-app
-#    [030] pagos-borde (nginx + app fino) recibe el navegador para la autorización fuerte del pago (Auth Code
-#     + PAR + PKCE sobre Keycloak; el banco/core es el cliente OAuth). Expone SOLO 2 rutas (TLS :9007), NO es
-#     target del gateway; el MCP sigue sin puerto. ⚠️ integración viva no validada (AS fake offline; ver quickstart).
+# 1) Levanta Keycloak + la frontera + los MCP + el core + el vault y Redis + Jaeger:
+docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos tokenizacion redis agentgateway jaeger
+#    [030] El borde de pagos (`pagos-borde`/`pagos-borde-app`) NO se levanta aquí: solo hace falta para el
+#     FLUJO VIVO de transferencias (navegador). Levántalo aparte, y ANTES genera su cert TLS (si no, nginx
+#     no arranca). Ver la sección "Probar el pago por enlace [030]" más abajo:
+#       ./src/pagos_borde/nginx/tls/gen-cert.sh          # genera pagos.crt/pagos.key (sin esto nginx falla)
+#       echo "127.0.0.1  pagos.manubank.test" | sudo tee -a /etc/hosts
+#       echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
+#       docker compose up -d --build pagos-borde-app pagos-borde
+#     Para solo consultas y las pruebas offline NO hace falta el borde ni el cert.
 #    ⚠️ ORDEN: agentgateway hace fetch del JWKS de Keycloak al arrancar; si Keycloak aún no está listo,
 #     el gateway SALE con error. Si pasa (o tras recrear Keycloak): `docker compose up -d agentgateway`.
 #    [021] core-cuentas es el microservicio bancario real (FastAPI + SQLite durable): el MCP de cuentas lo
@@ -275,25 +274,34 @@ docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-
 #    lo autofirma: sin MANUBANK_DEMO_JWT aborta con un mensaje claro.
 export MANUBANK_DEMO_JWT="$(.venv/bin/python scripts/token_usuario.py --sub cli-001 --conv conv-demo-1)"
 
-# 3) Conversa con el agente (va agente → gateway → MCP → core). Requiere ANTHROPIC_API_KEY en .env.
-#    Nota: el servicio `agent` NO se construye en el paso 1; usa --build (o `docker compose build
-#    agent` antes) para que tome el código actual. Sin --build, `run` reutiliza una imagen vieja.
+# 3) FLUJO — Consultas (solo lectura): cuentas, tarjetas y movimientos. Va agente → gateway → MCP →
+#    core/vault. Requiere ANTHROPIC_API_KEY en .env. Nota: `agent` NO se construyó en el paso 1 → usa
+#    --build (o `docker compose build agent` antes); sin --build, `run` reutiliza una imagen vieja.
 docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿me muestras mis cuentas?"
-docker compose run --rm --build -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
-#    [022]/[030] Pago/transferencia (operación con efecto). El agente prepara el pago (reserva en el core),
-#    resume origen/beneficiario ENMASCARADOS e importe y PIDE CONFIRMACIÓN explícita; al confirmar, el CLIENTE
-#    (no el LLM) valida y muestra el ENLACE del borde (https://pagos.manubank.test/pagar/...), lo abres, te
-#    autenticas con factor fuerte y apruebas; el banco verifica y captura, y el agente informa el folio.
-#    [030] Requiere el borde levantado (paso 0/1); offline el flujo se prueba con el AS fake. Requiere TTY (-it):
-docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i   # y pide: "transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo"
+docker compose run --rm -e MANUBANK_DEMO_JWT agent "¿qué tarjetas tengo y puedo comprar por internet y en el extranjero?"
+docker compose run --rm -e MANUBANK_DEMO_JWT agent "¿qué movimientos tuve este mes en mi cuenta de ahorros?"
+docker compose run --rm -e MANUBANK_DEMO_JWT agent "¿y en octubre?"   # periodo relativo: el modelo traduce a año/mes
 
-# 4) Chat interactivo con el agente (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D para terminar).
-#    Necesita -it (TTY) y que `agent` reciba el flag -i como comando:
+# 4) FLUJO — Reclamos ([013], escritura de DOS pasos: preparar → presentar con token de confirmación).
+#    El agente muestra el detalle y PIDE CONFIRMACIÓN antes de registrar; luego se consultan. Requiere TTY:
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
+#   tú> quiero reclamar un cargo que no reconozco en mi cuenta de ahorros de este mes
+#   tú> sí, confírmalo              # el agente presenta el reclamo y devuelve el folio
+#   tú> ¿qué reclamos tengo?
+
+# 5) FLUJO — Pago/transferencia por enlace ([019]/[030], escritura con autorización FUERTE). El agente prepara
+#    (reserva en el core), muestra origen/beneficiario ENMASCARADOS + importe y pide confirmar; al confirmar,
+#    el CLIENTE (no el LLM) valida y muestra el ENLACE del borde (https://pagos.manubank.test/pagar/...); lo
+#    abres, te autenticas con factor fuerte en Keycloak y apruebas; el banco verifica y captura; el agente da
+#    el folio. ⚠️ REQUIERE el borde levantado + su cert → ver "Probar el pago por enlace [030]" más abajo.
+docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
+#   tú> transfiere 50 soles de mi cuenta de ahorros a la cuenta 0099-8877-6655-4321, concepto pago almuerzo
+
+# 6) FLUJO — Chat interactivo (REPL: escribe, Enter, respuesta, repite; 'salir' o Ctrl-D). Necesita -it + -i:
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 
-# 4) (opcional) Shell del contenedor para depurar (sobrescribe el entrypoint; el prompt `#` es de sh,
-#    NO acepta lenguaje natural). Dentro, para un mensaje suelto: python -m src.agent.main "mensaje"
-#    o el REPL completo: python -m src.agent.main -i
+# 7) (opcional) Shell del contenedor para depurar (sobrescribe el entrypoint; el prompt `#` es de sh, NO
+#    acepta lenguaje natural). Dentro: python -m src.agent.main "mensaje"  |  python -m src.agent.main -i
 docker compose run --build -it --entrypoint sh agent
 ```
 
@@ -324,7 +332,8 @@ Para parar y limpiar: `docker compose down -v`.
 ### Probar el pago por enlace (`[030]`)
 
 La autorización fuerte del pago (Auth Code + PAR + PKCE sobre Keycloak, con el **banco/core como cliente
-OAuth** y un **borde fino + nginx** para el navegador) se prueba en dos niveles.
+OAuth** y un **borde fino + nginx** para el navegador) se prueba en tres niveles: **A)** offline con dobles,
+**B)** el borde aislado, **C)** el flujo vivo end-to-end.
 
 **A) Offline, sin red (lo verificado en CI):** el núcleo —verificación del `state` de un solo uso, `iss`,
 token, binding `state`↔reserva, `sub`==dueño y `acr`, y la captura atómica— se prueba con un **AS fake**
@@ -353,10 +362,17 @@ curl -k https://localhost:9007/pagar/pay_demo           # 200 con la página del
 curl -k -o /dev/null -w "%{http_code}\n" https://localhost:9007/otra-ruta   # 404 (superficie mínima)
 ```
 
-**C) Flujo vivo end-to-end (agente → enlace → login fuerte → captura):** requiere el stack completo,
-`ANTHROPIC_API_KEY` y un navegador. Sigue los pasos 0–3 de arriba (incluye `pagos-borde`), luego en el REPL:
+**C) Flujo vivo end-to-end (agente → enlace → login fuerte → captura):** requiere el stack completo (pasos
+1–2 de arriba), `ANTHROPIC_API_KEY`, el **borde levantado con su cert** y un navegador. Autocontenido:
 
 ```bash
+# C.1 Prerrequisitos del borde (una vez): cert TLS + /etc/hosts para que el navegador resuelva borde y Keycloak
+./src/pagos_borde/nginx/tls/gen-cert.sh                      # genera pagos.crt/pagos.key (sin esto nginx no arranca)
+echo "127.0.0.1  pagos.manubank.test" | sudo tee -a /etc/hosts
+echo "127.0.0.1  keycloak"            | sudo tee -a /etc/hosts
+# C.2 Levanta el borde (además del stack del paso 1):
+docker compose up -d --build pagos-borde-app pagos-borde
+# C.3 Pide la transferencia en el REPL (JWT minado en el paso 2):
 docker compose run --rm --build -it -e MANUBANK_DEMO_JWT agent -i
 # tú> transfiere 500 soles a la cuenta 0099-8877-6655-4321, concepto alquiler
 #  → el agente prepara, muestra importe + beneficiario ENMASCARADO y pide confirmar;
@@ -400,7 +416,7 @@ del banco). Ver [`specs/030-pago-stepup-authcode-par/quickstart.md`](specs/030-p
   ⇒ tu `MANUBANK_DEMO_JWT` anterior deja de validar: **re-mínalo** (comando de arriba). Y como el gateway
   hace fetch del JWKS al arrancar, si se cayó por el race: `docker compose up -d agentgateway`.
 - **`[025]` El navegador da `DNS_PROBE_FINISHED_NXDOMAIN` en `http://keycloak:8080/...` durante el login.**
-  Falta la entrada de `/etc/hosts`: `127.0.0.1  keycloak` (ver paso 0). Keycloak genera sus páginas de
+  Falta la entrada de `/etc/hosts`: `127.0.0.1  keycloak` (ver "Probar el pago por enlace [030]" → C.1). Keycloak genera sus páginas de
   login con `KC_HOSTNAME=http://keycloak:8080`; el navegador debe resolver ese host (el compose publica
   `keycloak` también en el host `:8080`). Verifica: `curl -s -o /dev/null -w "%{http_code}\n"
   http://keycloak:8080/realms/manubank/.well-known/openid-configuration` debe dar `200`.
