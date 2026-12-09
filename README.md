@@ -99,7 +99,7 @@ Ver [`specs/012-descripciones-tools-mcp`](specs/012-descripciones-tools-mcp/spec
 ```mermaid
 flowchart LR
     subgraph zona_llm["Zona del LLM (solo ve resúmenes)"]
-        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta ·<br/>preparar_reclamo · presentar_reclamo · consultar_reclamos"]
+        agente["Agente<br/>LangChain + Claude<br/>tools: consultar_cuentas · consultar_tarjetas ·<br/>consultar_movimientos_cuenta/_tarjeta ·<br/>preparar_reclamo · presentar_reclamo · consultar_reclamos ·<br/>preparar_pago · confirmar_pago"]
     end
 
     subgraph frontera["Frontera de confianza / egress único"]
@@ -123,7 +123,11 @@ flowchart LR
     end
 
     subgraph red_auth["Authorization server (borde + interna + vault · nunca target del gateway)"]
-        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP"]
+        keycloak["Keycloak<br/>[017] realm versionado · firma el JWT de usuario (direct-grant)<br/>identidad de servicio (client-credentials)<br/>audiencias por consumidor · scopes de vault por MCP<br/>[030] AS del step-up de pago (Auth Code + PAR + PKCE)"]
+    end
+
+    subgraph red_pagos["Borde de pagos [030] (nunca target del gateway)"]
+        borde["Borde de pagos<br/>src/pagos_borde · nginx + app fino<br/>2 rutas (TLS): /pagar · /callback<br/>relaya al core · sin secretos ni crypto"]
     end
 
     agente -- "modelo (anthropic/…) · sin la clave del proveedor<br/>+ herramientas (MCP) · app-token (Authorization) + JWT de usuario (x-user-authorization)<br/>+ traceparent + x-conversation-id" --> gw
@@ -144,6 +148,11 @@ flowchart LR
     mcp_t -. "verifica JWT (JWKS, RS256)" .-> keycloak
     mcp_r -. "verifica JWT (JWKS, RS256)" .-> keycloak
     vault -. "[018] verifica token delegado (aud + scope) · fake en el demo" .-> keycloak
+    cliente(["Cliente<br/>(navegador)"]) -- "[030] abre el enlace del pago (el modelo NUNCA lo ve)" --> borde
+    borde -- "[030] inicia autorización / vuelta" --> core
+    borde -. "[030] login fuerte (redirige)" .-> keycloak
+    core -. "[030] cliente OAuth: PAR + canje + verifica token (JWKS)<br/>binding state↔reserva · sub==dueño · acr · iss" .-> keycloak
+    mcp_c -. "[030] sondea estado de la reserva (polling)" .-> core
 ```
 
 > El LLM **nunca** toca el core ni el vault: solo ve `ResumenCuenta`/`ResumenTarjeta`/`ResumenMovimiento`
@@ -177,6 +186,15 @@ flowchart LR
 >   arrancan (fail-closed).
 > - **SEC-012** (`[017]`): la **consola de admin de Keycloak** (<http://localhost:8081>) y los secretos
 >   del realm de prueba están **sin endurecer** (solo entorno de prueba; clase SEC-006).
+> - **SEC-008** (`[013]`): la **descripción libre del reclamo** viaja en claro al contexto del LLM (clase
+>   SEC-004 / inyección almacenada). **Abierta**; mitigada como dato, nunca como instrucción.
+> - **Cadena de pago/step-up** (`[019]`→`[030]`): **SEC-016** ✅ cerrada por `020` (reserva/captura en el
+>   core); **SEC-015** ✅ re-cerrada por `030` (binding verificado a la vuelta, del lado del banco);
+>   **SEC-019** ✅ cerrada por `030` (re-introducida la autorización fuerte por enlace, Auth Code + PAR +
+>   PKCE sobre Keycloak). **Nuevas de `030` (demo)**: **SEC-020** (superficie del borde + nginx/TLS
+>   self-signed + clave del `private_key_jwt`) y **SEC-021** (`acr`/MFA residual + el AS no atestigua
+>   importe/beneficiario; el binding lo sostiene el banco). **SEC-017** (tramo MCP→core relajado en el demo)
+>   y **SEC-013** (features *preview* de Keycloak para OBO) siguen **aceptadas**. Ver [`WARNING.MD`](WARNING.MD).
 
 Arquitectura, convenciones y disciplina de versiones: ver [`CLAUDE.md`](CLAUDE.md).
 
