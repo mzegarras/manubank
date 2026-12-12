@@ -8,6 +8,10 @@ pregunta: ¿cómo dejas que un LLM consulte cuentas y mueva dinero sin confiar e
 ![OAuth](https://img.shields.io/badge/OAuth-RFC%208693%20token%20exchange-green)
 ![Entorno](https://img.shields.io/badge/entorno-solo%20demo-red)
 
+![Transferencia con autorización fuerte: el agente prepara el pago con datos enmascarados, el cliente abre el enlace, aprueba en el banco y el banco captura](assets/manubank-transferencia.gif)
+
+*Recreación del flujo de [pago por enlace](#pago--transferencia) de la demo, con datos ficticios.*
+
 Cada capacidad es una tool del agente que viaja por un único camino:
 **Agente → Gateway (agentgateway) → MCP → Core bancario**. El repo documenta cada control de
 seguridad, y también cada brecha que sigue abierta.
