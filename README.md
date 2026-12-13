@@ -316,7 +316,6 @@ flowchart TB
 
 | Problema | Solución propuesta |
 |----------|--------------------|
-| **SEC-017**: el canje OBO MCP → core corre relajado en el demo (el core solo verifica la firma del JWT). | Exigir `aud=manubank-core` + scope por capacidad en el core (activar `MANUBANK_CORE_OBO`). |
 | **SEC-010**: el vault no liga el `type` al resolver, así que «otro tipo ⇒ `no_pertenece`» depende solo de un control aguas abajo. | Ligar el `type` en la resolución del vault: rechazar si no coincide con el del `id_ref`. |
 
 ### Consulta de tarjetas
@@ -621,8 +620,8 @@ por enlace) y SEC-018. Detalle en [`WARNING.MD`](WARNING.MD).
 | Core de tarjetas | Core real (FastAPI + SQLite, solo lectura; `[031]`), sin datos fake. | Igual, con base de datos gestionada. |
 | Core de reclamos | En memoria (`MANUBANK_CORE_FAKE=true` en el compose). | Core real. |
 | Vault de PII | En memoria dentro de los MCP (`MANUBANK_TOKENIZACION_FAKE=true`); el canje MCP → vault en vivo está pendiente. | Servicio de tokenización con token delegado (`aud=manubank-vault` + scope por tipo). |
-| Tramo MCP → core (cuentas) | Relajado: reenvía el JWT de usuario (SEC-017). | `aud=manubank-core` + scope (`MANUBANK_CORE_OBO`). |
-| Tramo MCP → core (tarjetas) | OBO diseñado (`aud=manubank-core-tarjetas` + scope); integración viva no verificada (SEC-022). | `aud=manubank-core-tarjetas` + scope, canje verificado en vivo. |
+| Tramo MCP → core (cuentas) | **OBO activo y verificado en vivo** (`MANUBANK_CORE_OBO=true`): el core exige `aud=manubank-core` + scope por capacidad (SEC-017 cerrada). | Igual, con Client Policies anti-escalada de scope + `act` GA. |
+| Tramo MCP → core (tarjetas) | **OBO activo y verificado en vivo** (`MANUBANK_CORE_OBO=true`): el core exige `aud=manubank-core-tarjetas` + scope (SEC-022 cerrada). | Igual, con Client Policies anti-escalada de scope + `act` GA. |
 | Cliente OAuth del pago | `client-secret`. | `private_key_jwt` (RFC 7523) con clave rotada. |
 | TLS del borde | Certificado self-signed (SEC-020). | CA real. |
 | Factor fuerte | Un solo nivel de `acr` (SEC-021). | MFA real + RAR. |

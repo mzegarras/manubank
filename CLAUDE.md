@@ -376,7 +376,8 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `verificador_desde_config`. La **única excepción** al "no tocar el MCP" (FR-025) es el **transporte de
   credencial** de `CoreCuentasHttp`: gana `delegado`/`core_audiencia` y adjunta el token delegado (canje
   encadenado MCP→core reutilizando `shared/seguridad/token_exchange.py`), gated por `MANUBANK_CORE_OBO`
-  (default off ⇒ reenvía el JWT de usuario; el demo corre relajado como el vault de [018] → **SEC-017**). `[021]`
+  (sin OBO ⇒ reenvía el JWT de usuario). El demo ahora corre con **OBO activo** (`MANUBANK_CORE_OBO=true` +
+  `MANUBANK_APP_TOKEN_AUDIENCE=manubank-core`), verificado en vivo ⇒ **SEC-017 CERRADA** (2026-12-13). `[021]`
 - **Reserva/captura en el core** `[021]`: `registrar` valida pertenencia + fondos **sin hold** (saldo intacto)
   e idempotente por `payment_id`; `capturar` ejecuta con la **instrucción guardada** (ignora datos reenviados),
   **debita el saldo** del origen, revalida fondos en transacción e idempotente (mismo folio, sin re-debitar);
@@ -390,8 +391,8 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   no dependen del default). No hay **fallback a fake**: `_construir_core()` es binario (fake XOR http) y un
   fallo del core ⇒ `error_origen` (fail-closed, sin datos demo). Invariante verificado en
   `tests/unit/test_config.py` + `test_core_drop_in.py` (MCP↔core real por HTTP). No toca handlers, schemas
-  de tools, system prompt ni `gateway/agentgateway/config.yaml`. **SEC-017** sigue aceptada (tramo MCP→core
-  relajado, el core verifica el JWT por firma); alcance solo `mcp-cuentas`. `[023]`
+  de tools, system prompt ni `gateway/agentgateway/config.yaml`. El tramo MCP→core corre con **OBO activo**
+  en el demo (ver cierre de **SEC-017**, 2026-12-13); alcance `mcp-cuentas` y `mcp-tarjetas`. `[023]`
 - **`src/core_tarjetas/` — el core de tarjetas como microservicio real (solo lectura)** `[031]`: espejo
   estructural **recortado** de `src/core_cuentas/` (`db`/`models`/`repositorio`/`seed`/`seguridad`/`server` +
   Dockerfile sin `httpx`), **sin** `servicio.py`/`cliente_oidc.py` ni reservas/pagos (tarjetas no tiene
@@ -409,7 +410,22 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   verificado por el core como resource server (gated por `MANUBANK_APP_TOKEN_AUDIENCE`) y en el cliente gated por
   `MANUBANK_CORE_OBO`. Realm: cliente `manubank-core-tarjetas` + scope `aud-core-tarjetas`. No toca schemas de
   tools, system prompt ni el config del Gateway. Tokenización/enmascarado (`008`/`010`) y saneo de glosa (`016`)
-  siguen en el borde del MCP. Integración viva OBO **no verificada en sesión** ⇒ **SEC-022** (clase SEC-017). `[031]`
+  siguen en el borde del MCP. Integración viva OBO **verificada end-to-end** (2026-12-13) ⇒ **SEC-022 CERRADA**. `[031]`
+- **OBO MCP→core en vivo: contrato real del canje encadenado** (activación de `MANUBANK_CORE_OBO=true` + cierre de
+  SEC-017/SEC-022, 2026-12-13): el canje `TokenExchangeHttp` (`shared/seguridad/token_exchange.py`) contra Keycloak
+  tiene **tres requisitos no obvios** que valen para cualquier salto OBO en código (MCP→vault/core): (1)
+  `subject_token_type` = **`access_token`** (con `...token-type:jwt` ⇒ 400 "subject_token supports access tokens
+  only"); (2) la audiencia destino **NO** va por el parámetro `audience` (Keycloak ⇒ 400 "Requested audience not
+  available"): se pide como **scope** `aud-<x>` (convención `manubank-core`→`aud-core`, `manubank-core-tarjetas`→
+  `aud-core-tarjetas`, `manubank-vault`→`aud-vault`), igual que el canje del gateway; (3) el **cliente que canjea**
+  (p. ej. `mcp-tarjetas`) debe estar en el `aud` del subject token (si no ⇒ 403 "Client is not within the token
+  audience") ⇒ cada client scope `aud-mcp-<x>` lleva, además del audience-mapper custom, un **audience-mapper
+  por-cliente** (`mcp-<x>`), y el cliente MCP gana un **mapper `conversacionId`** (user-attribute) para que el token
+  MCP→core lleve la **terna** completa (sub/azp/conversacionId), que el core exige. El MCP canjea el **token delegado
+  entrante** (header `Authorization`, con este MCP en su `aud`), **no** el `jwt_usuario` crudo (cuyo `aud` no lo
+  incluye): helper `_credencial_core(jwt_usuario, ctx)` en cada `server.py` (fallback al `jwt_usuario` sin OBO, p. ej.
+  offline). El claim `act` (cadena de actor) no se materializa (feature preview de Keycloak, SEC-013), pero el core
+  exige `aud`+scope. `[031]`
 - **Step-up de pago (Device Grant + node-oidc-provider) RETIRADO por completo** `[029]`: las features `024`
   (AS de step-up real del borde) y `025` (federación de su login a Keycloak) quedan **retiradas** — el
   Device Authorization Grant, el authorization server `pago-stepup-as` (node-oidc-provider), el cliente

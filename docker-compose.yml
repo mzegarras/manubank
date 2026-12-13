@@ -41,10 +41,12 @@ services:
       MANUBANK_MCP_PORT: "8000"
       # [021] Core real: el MCP deja de usar el core en memoria y consulta el microservicio
       # `core-cuentas` (SQLite durable) por la red privada `manubank-core`. El tramo MCP→core corre
-      # relajado (MANUBANK_CORE_OBO sin setear ⇒ reenvía el JWT de usuario, que el core verifica por
-      # firma); el canje OBO downscoped queda fake en el demo (SEC-017), como el canje MCP→vault de [018].
+      # con OBO (MANUBANK_CORE_OBO=true ⇒ el MCP canjea el token entrante por uno aud=manubank-core con
+      # el scope de la capacidad, act=gateway→mcp); el core lo verifica como resource server (abajo).
+      # Cierra SEC-017. El canje MCP→vault sigue fake en el demo (ver abajo).
       MANUBANK_CORE_FAKE: "false"
       MANUBANK_CORE_CUENTAS_URL: http://core-cuentas:9004
+      MANUBANK_CORE_OBO: "true"
       # [018] Demo: vault EN MEMORIA (fake). La verificación OBO del tramo agente→gateway→MCP se
       # ejercita en vivo (abajo); el canje MCP→vault se deja fake para no requerir la cascada de
       # audiencias por-cliente del vault (que no es cliente Keycloak). Ver nota [018] en CLAUDE.md.
@@ -90,13 +92,12 @@ services:
       MANUBANK_MCP_PORT: "8000"
       # [031] Core real: el MCP de tarjetas deja de usar el core en memoria (ese doble quedó confinado
       # a pruebas, FR-018) y consulta el microservicio `core-tarjetas` (SQLite durable) por la red
-      # privada `manubank-core`. El tramo MCP→core corre RELAJADO (MANUBANK_CORE_OBO=false ⇒ reenvía el
-      # JWT de usuario, que el core verifica por firma), SIMÉTRICO con mcp-cuentas (SEC-017). El canje
-      # OBO vivo (aud=manubank-core-tarjetas vía scope aud-core-tarjetas + mapper por-cliente) no está
-      # cableado en el realm del demo, así que queda como fallback documentado (SEC-022).
+      # privada `manubank-core`. El tramo MCP→core corre con OBO (MANUBANK_CORE_OBO=true ⇒ el MCP canjea
+      # el token entrante por uno aud=manubank-core-tarjetas con el scope de la capacidad, act=gateway→mcp);
+      # el core lo verifica como resource server (aud + scope, abajo). Cierra SEC-022, simétrico con mcp-cuentas.
       MANUBANK_CORE_FAKE: "false"
       MANUBANK_CORE_TARJETAS_URL: http://core-tarjetas:9001
-      MANUBANK_CORE_OBO: "false"
+      MANUBANK_CORE_OBO: "true"
       # [018] Demo: vault en memoria (fake); ver nota en mcp-cuentas (el tramo OBO del borde sí es vivo).
       MANUBANK_TOKENIZACION_FAKE: "true"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
@@ -160,10 +161,11 @@ services:
       MANUBANK_CORE_SEED: "true"
       MANUBANK_CORE_RESERVA_TTL_SEGUNDOS: ${MANUBANK_CORE_RESERVA_TTL_SEGUNDOS:-600}
       # [021] Verificación OIDC del token entrante contra el JWKS del realm (firma + iss + terna).
-      # JWT_AUDIENCE vacío ⇒ verify_aud=False (sirve el JWT de usuario reenviado por el MCP).
-      # APP_TOKEN_AUDIENCE SIN setear ⇒ modo relajado (no exige aud=manubank-core ni scope): SEC-017.
+      # JWT_AUDIENCE vacío ⇒ verify_aud=False (el mismo verificador sirve al token delegado OBO).
+      # APP_TOKEN_AUDIENCE=manubank-core ⇒ EXIGE aud propia + scope de la capacidad (OBO activo): cierra SEC-017.
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-core
       # [030] El core es el CLIENTE OAuth del step-up de pago. Con estas vars usa Keycloak REAL (Auth Code +
       # PAR + PKCE, client-secret en el demo); sin ellas usa el AS fake. `acr` vacío ⇒ no se exige nivel
       # (el Keycloak del demo da un solo nivel, SEC-021). El backchannel va a keycloak:8080 (multi-homeado
@@ -193,13 +195,11 @@ services:
       MANUBANK_CORE_SEED: "true"
       # [031] Verificación OIDC del token entrante contra el JWKS del realm (firma + iss + terna).
       # JWT_AUDIENCE vacío ⇒ verify_aud=False (el mismo verificador sirve al token delegado).
-      # Modo RELAJADO (fallback SEC-022, simétrico con core-cuentas/SEC-017): APP_TOKEN_AUDIENCE
-      # vacío ⇒ el core NO exige OBO (aud propia + scope); verifica el JWT reenviado solo por firma.
-      # El canje encadenado MCP→core (aud=manubank-core-tarjetas vía scope aud-core-tarjetas + mapper
-      # por-cliente) no está cableado en el realm del demo, así que el OBO vivo queda fuera de alcance.
+      # APP_TOKEN_AUDIENCE=manubank-core-tarjetas ⇒ el core EXIGE OBO (aud propia + scope de la
+      # capacidad); el canje encadenado MCP→core lo emite el MCP (MANUBANK_CORE_OBO=true). Cierra SEC-022.
       MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
       MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
-      MANUBANK_APP_TOKEN_AUDIENCE: ${MANUBANK_APP_TOKEN_AUDIENCE:-}
+      MANUBANK_APP_TOKEN_AUDIENCE: manubank-core-tarjetas
     # Sin `ports:` a propósito (Principio X): sin puerto de host; depuración vía `docker exec`.
     volumes:
       - core-tarjetas-datos:/data

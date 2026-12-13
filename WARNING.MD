@@ -870,13 +870,29 @@ que sí se perdió). El escenario que vivía en el eliminado `test_pago_stepup.p
 
 ---
 
-## SEC-017 — Canje OBO MCP→core en modo relajado en el demo (solo entorno de prueba)
+## SEC-017 — Canje OBO MCP→core en modo relajado en el demo (**CERRADA**, verificado en vivo)
 
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** (2026-12-13) — OBO MCP→core activado y verificado end-to-end en el demo.
 - **Fecha de registro**: 2026-12-07
-- **Feature / módulo**: `021-core-cuentas-fastapi`
+- **Feature / módulo**: `021-core-cuentas-fastapi` (cierre: `031`)
 - **Principio afectado**: X — Frontera de confianza del Gateway (delegación OBO entre componentes).
+
+**Resolución (2026-12-13)**: se activó `MANUBANK_CORE_OBO=true` en `mcp-cuentas` y
+`MANUBANK_APP_TOKEN_AUDIENCE=manubank-core` en `core-cuentas`. Para que el canje encadenado MCP→core
+funcionara en vivo contra Keycloak hubo que corregir tres cosas (todas verificadas end-to-end con el
+agente real): (1) `TokenExchangeHttp` enviaba `subject_token_type=...token-type:jwt` ⇒ Keycloak 400
+"subject_token supports access tokens only"; ahora envía `access_token`. (2) la audiencia NO viaja por el
+parámetro `audience` (Keycloak 400 "Requested audience not available"): se pide como el **scope** `aud-<x>`
+(convención `manubank-core`→`aud-core`), igual que el canje del gateway. (3) el cliente `mcp-cuentas` debe
+estar en el `aud` del subject token para poder canjear (si no, 403 "Client is not within the token
+audience") ⇒ audience-mapper **por-cliente** `mcp-cuentas` en el client scope `aud-mcp-cuentas`, y mapper
+`conversacionId` en el cliente `mcp-cuentas` para que el token MCP→core lleve la terna completa. Además el
+MCP canjea el **token delegado entrante** (header `Authorization`, con este MCP en su `aud`), no el JWT de
+usuario crudo (helper `_credencial_core`). El core verifica como resource server `aud=manubank-core` +
+scope `core:cuentas:*` (401/403 fail-closed). Resta como nota: el claim `act` (cadena de actor) no se
+materializa (feature preview de Keycloak, SEC-013), pero la frontera de seguridad del core (aud+scope)
+sí se exige.
 
 **Descripción**: El core de cuentas `[021]` se verifica como **resource server** del token delegado
 (`aud=manubank-core` + scope de capacidad, fail-closed) y el diseño está cerrado y **probado offline**
@@ -1044,13 +1060,20 @@ por `state`↔reserva). El `acr` se verifica en `Servicio.procesar_vuelta`.
 
 ---
 
-## SEC-022 — Tramo MCP→core de tarjetas: OBO diseñado, integración viva no verificada (solo entorno de prueba)
+## SEC-022 — Tramo MCP→core de tarjetas: OBO diseñado, integración viva no verificada (**CERRADA**, verificado en vivo)
 - **Severidad**: Media
-- **Estado**: Aceptada (temporal)
+- **Estado**: **Cerrada** (2026-12-13) — integración viva OBO MCP→core de tarjetas verificada end-to-end.
 - **Fecha de registro**: 2026-12-12
 - **Feature / módulo**: `031` (`mcp-tarjetas` ↔ `core-tarjetas`)
 - **Principio incumplido**: ninguno estructural (clase **SEC-017**: tramo interno MCP→core); Principio X
   (verificación OBO por salto) está **diseñado** y verificado offline.
+
+**Resolución (2026-12-13)**: se verificó el canje real contra Keycloak (no solo offline). `consultar_tarjetas`
+y `consultar_movimientos_tarjeta` devuelven datos con el core exigiendo `aud=manubank-core-tarjetas` + scope
+`core:tarjetas:{leer,movimientos:leer}` (200 OK), tras los mismos tres arreglos que cerraron SEC-017
+(`subject_token_type=access_token`, audiencia-como-scope `aud-core-tarjetas`, audience-mapper por-cliente
+`mcp-tarjetas` + mapper `conversacionId` en el cliente `mcp-tarjetas`) y el MCP canjeando el token delegado
+entrante (`_credencial_core`). Ya no existe el fallback relajado en el demo.
 
 **Descripción**: El tramo `mcp-tarjetas → core-tarjetas` se diseñó con **delegación OBO** (token delegado
 `aud=manubank-core-tarjetas` + scope por capacidad `core:tarjetas:{leer,movimientos:leer}`, cadena de

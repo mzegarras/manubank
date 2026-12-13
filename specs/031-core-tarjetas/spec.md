@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-12
 
-**Status**: Implementando
+**Status**: Publicado
 
 **Input**: User description: "Crear el core de tarjetas y el mcp de tarjetas lo invoque por http y eliminar las llamadas fake del mcp"
 
