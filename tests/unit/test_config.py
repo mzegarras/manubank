@@ -58,3 +58,27 @@ def test_inv_023_2_construir_core_fake_con_opt_in(monkeypatch):
     monkeypatch.setenv("MANUBANK_CORE_FAKE", "true")
     monkeypatch.setattr(server, "_config", cargar_config())
     assert isinstance(server._construir_core(), CoreCuentasFake)
+
+
+# ---- [031] Core de tarjetas: real por defecto; el MCP de tarjetas nunca ramifica a fake ----
+
+
+def test_inv_031_core_tarjetas_url_por_defecto(monkeypatch):
+    """Sin variables MANUBANK_CORE_*, `core_tarjetas_url` apunta al core real (:9001)."""
+    _limpiar_entorno(monkeypatch)
+    monkeypatch.delenv("MANUBANK_CORE_TARJETAS_URL", raising=False)
+    config = cargar_config()
+    assert config.core_fake is False
+    assert config.core_tarjetas_url.endswith(":9001")
+
+
+def test_inv_031_construir_core_tarjetas_siempre_http(monkeypatch):
+    """`_construir_core()` del MCP de tarjetas devuelve el cliente HTTP incluso con
+    MANUBANK_CORE_FAKE=true (el fake quedó confinado a pruebas; no hay rama de producto, FR-018)."""
+    from src.mcp_tarjetas import server
+    from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasHttp
+
+    _limpiar_entorno(monkeypatch)
+    monkeypatch.setenv("MANUBANK_CORE_FAKE", "true")
+    monkeypatch.setattr(server, "_config", cargar_config())
+    assert isinstance(server._construir_core(), CoreTarjetasHttp)

@@ -18,7 +18,7 @@ from typing import Annotated
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
-from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjetasHttp
+from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasHttp
 from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
@@ -30,7 +30,31 @@ from src.shared.seguridad.verificacion import validar_credencial, verificador_de
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
-_core = CoreTarjetasFake() if _config.core_fake else CoreTarjetasHttp(_config.core_tarjetas_url)
+
+
+def _construir_core():
+    # [031] Core de tarjetas REAL por HTTP SIEMPRE: el doble en memoria (`CoreTarjetasFake`) quedó
+    # confinado a pruebas y NO se instancia en el camino del producto (FR-018 / research D6); por eso
+    # aquí no hay rama `if _config.core_fake`. En modo real el MCP eleva el transporte a OBO: canjea el
+    # token entrante por uno `aud=manubank-core-tarjetas` con el scope de la capacidad (act=gateway→mcp),
+    # igual que el canje MCP→vault de [018]. Gated por `MANUBANK_CORE_OBO` (default off): en el demo el
+    # tramo corre relajado (reenvía el JWT de usuario, que el core verifica por firma) salvo que se active.
+    delegado = None
+    _core_obo = os.getenv("MANUBANK_CORE_OBO", "false").lower() in ("1", "true", "yes")
+    if _core_obo and _config.token_exchange_url_efectiva and _config.oidc_client_id:
+        from src.shared.seguridad.token_exchange import TokenExchangeHttp
+
+        delegado = TokenExchangeHttp(
+            token_exchange_url=_config.token_exchange_url_efectiva,
+            client_id=_config.oidc_client_id,
+            client_secret=_config.oidc_client_secret,
+        )
+    return CoreTarjetasHttp(
+        _config.core_tarjetas_url, delegado=delegado, core_audiencia="manubank-core-tarjetas"
+    )
+
+
+_core = _construir_core()
 
 
 def _construir_tokenizador():
@@ -127,6 +151,17 @@ def _verificar_acceso(
         return "no_autenticado"
 
 
+def _credencial_core(jwt_usuario: str, ctx: Context | None) -> str:
+    """[031/OBO] Token a reenviar/canjear hacia el core: el token DELEGADO entrante (el que el
+    gateway adjuntó en `Authorization` tras el canje agente→MCP), NO el `jwt_usuario` crudo. Motivo:
+    el canje encadenado MCP→core (`TokenExchangeHttp`) exige que el cliente `mcp-tarjetas` esté en el
+    `aud` del subject token; el JWT de usuario crudo tiene `aud=manubank-gateway` (sin este cliente)
+    ⇒ Keycloak responde 403 "Client is not within the token audience". El token delegado SÍ lo
+    incluye y preserva `sub`/`conversacionId`. Sin OBO (offline/prueba, sin cabecera) cae al
+    `jwt_usuario`, sin cambio de comportamiento."""
+    return bearer_entrante(ctx.headers if ctx else None) or jwt_usuario
+
+
 # [012] jwt_usuario: JWT firmado propagado por el Gateway; no se documenta en el docstring y el agente
 # lo excluye del schema visible (Principio IV).
 @mcp.tool()
@@ -154,7 +189,7 @@ def consultar_tarjetas_tool(
         return {"resultado": "no_autenticado", "tarjetas": []}
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_tarjetas(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         tipo=tipo_enum,
         core=_core,
         tokenizador=_tokenizador,
@@ -250,7 +285,7 @@ def consultar_movimientos_tarjeta_tool(
         }
     tipo_enum = TipoTarjeta(tipo) if tipo else None
     respuesta = consultar_movimientos_tarjeta(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         anio=anio,
         mes=mes,
         tipo=tipo_enum,

@@ -9,6 +9,7 @@ import pytest
 
 from src.shared.seguridad.token_exchange import (
     GRANT_TOKEN_EXCHANGE,
+    TOKEN_TYPE_ACCESS,
     ProveedorTokenDelegadoFake,
     TokenDelegadoNoDisponible,
     TokenExchangeHttp,
@@ -58,8 +59,12 @@ def test_intercambio_envia_grant_rfc8693_y_devuelve_access_token():
     env = http.llamadas[0]
     assert env["grant_type"] == GRANT_TOKEN_EXCHANGE
     assert env["subject_token"] == "subj"
-    assert env["audience"] == "manubank-vault"
-    assert env["scope"] == "tokens:cuenta:resolver"
+    # Keycloak exige que el subject sea un access_token (no ...token-type:jwt).
+    assert env["subject_token_type"] == TOKEN_TYPE_ACCESS
+    # La audiencia NO viaja por el parámetro `audience` (Keycloak responde 400): se pide como el
+    # scope `aud-<x>` (aquí aud-vault) concatenado con el scope de capacidad.
+    assert "audience" not in env
+    assert env["scope"] == "aud-vault tokens:cuenta:resolver"
     assert env["client_id"] == "mcp-cuentas"
 
 

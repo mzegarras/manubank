@@ -165,6 +165,17 @@ def _verificar_acceso(
         return "no_autenticado"
 
 
+def _credencial_core(jwt_usuario: str, ctx: Context | None) -> str:
+    """[021/OBO] Token a reenviar/canjear hacia el core: el token DELEGADO entrante (el que el
+    gateway adjuntó en `Authorization` tras el canje agente→MCP), NO el `jwt_usuario` crudo. Motivo:
+    el canje encadenado MCP→core (`TokenExchangeHttp`) exige que el cliente `mcp-cuentas` esté en el
+    `aud` del subject token; el JWT de usuario crudo tiene `aud=manubank-gateway` (sin este cliente)
+    ⇒ Keycloak responde 403 "Client is not within the token audience". El token delegado SÍ lo
+    incluye y preserva `sub`/`conversacionId`. Sin OBO (offline/prueba, sin cabecera) cae al
+    `jwt_usuario`, sin cambio de comportamiento."""
+    return bearer_entrante(ctx.headers if ctx else None) or jwt_usuario
+
+
 # [012] jwt_usuario: JWT firmado propagado por el Gateway (sub/azp/conversacionId). NO se documenta
 # en el docstring (el docstring es la descripción que lee el LLM) y el agente lo excluye del schema
 # visible e inyecta desde el contexto seguro (Principio IV).
@@ -192,7 +203,7 @@ def consultar_cuentas_tool(
         return {"resultado": "no_autenticado", "cuentas": []}
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_cuentas(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         tipo=tipo_enum,
         core=_core,
         tokenizador=_tokenizador,
@@ -289,7 +300,7 @@ def consultar_movimientos_cuenta_tool(
         }
     tipo_enum = TipoCuenta(tipo) if tipo else None
     respuesta = consultar_movimientos_cuenta(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         anio=anio,
         mes=mes,
         tipo=tipo_enum,
@@ -376,7 +387,7 @@ def preparar_pago_tool(
     ):
         return {"resultado": "no_autenticado"}
     respuesta = preparar_pago(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         id_ref=id_ref,
         beneficiario=beneficiario,
         importe=importe,
@@ -428,7 +439,7 @@ def confirmar_pago_tool(
     ):
         return {"resultado": "no_autenticado"}
     respuesta = confirmar_pago(
-        jwt_usuario=jwt_usuario,
+        jwt_usuario=_credencial_core(jwt_usuario, ctx),
         payment_id=payment_id,
         core=_core,
         almacen=_almacen_pagos,

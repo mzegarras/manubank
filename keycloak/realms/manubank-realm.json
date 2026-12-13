@@ -124,6 +124,16 @@
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
+        },
+        {
+          "name": "aud-mcp-cuentas-client",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "mcp-cuentas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
         }
       ]
     },
@@ -140,6 +150,16 @@
           "protocolMapper": "oidc-audience-mapper",
           "config": {
             "included.custom.audience": "manubank-mcp-tarjetas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "aud-mcp-tarjetas-client",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "mcp-tarjetas",
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
@@ -218,6 +238,41 @@
     },
     {
       "name": "core:pagos:cancelar",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "aud-core-tarjetas",
+      "protocol": "openid-connect",
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-core-tarjetas",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-core-tarjetas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "core:tarjetas:leer",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:tarjetas:movimientos:leer",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "true",
@@ -319,6 +374,18 @@
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
+        },
+        {
+          "name": "conversacionId",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "conversacionId",
+            "claim.name": "conversacionId",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
         }
       ]
     },
@@ -335,7 +402,10 @@
       },
       "optionalClientScopes": [
         "tokens:tarjeta:emitir",
-        "tokens:tarjeta:resolver"
+        "tokens:tarjeta:resolver",
+        "aud-core-tarjetas",
+        "core:tarjetas:leer",
+        "core:tarjetas:movimientos:leer"
       ],
       "protocolMappers": [
         {
@@ -344,6 +414,18 @@
           "protocolMapper": "oidc-audience-mapper",
           "config": {
             "included.custom.audience": "manubank-vault",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "conversacionId",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "conversacionId",
+            "claim.name": "conversacionId",
+            "jsonType.label": "String",
             "access.token.claim": "true",
             "id.token.claim": "false"
           }
@@ -427,6 +509,19 @@
       "enabled": true,
       "clientAuthenticatorType": "client-secret",
       "secret": "secreto-core-prueba",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
+    },
+    {
+      "clientId": "manubank-core-tarjetas",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "secreto-core-tarjetas-prueba",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "publicClient": false,

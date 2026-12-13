@@ -80,14 +80,22 @@ class TokenExchangeHttp:
     def _intercambiar(
         self, subject_token: str, audience: str, scope: str, clave: str, ahora: float
     ) -> str:
+        # La audiencia NO se pide por el parámetro `audience` (Keycloak responde 400 "Requested
+        # audience not available"): se solicita como un SCOPE `aud-<x>` cuyo audience-mapper fija el
+        # `aud` destino — mismo patrón que el canje agente→MCP del gateway ([018]). Convención del
+        # realm: manubank-core-tarjetas → aud-core-tarjetas, manubank-core → aud-core, manubank-vault
+        # → aud-vault. Se concatena con el scope de la capacidad (p. ej. core:tarjetas:leer).
+        aud_scope = "aud-" + audience.removeprefix("manubank-")
         datos = {
             "grant_type": GRANT_TOKEN_EXCHANGE,
             "client_id": self._client_id,
             "subject_token": subject_token,
-            "subject_token_type": TOKEN_TYPE_JWT,
+            # Keycloak (Standard Token Exchange) EXIGE que el subject_token sea un access_token:
+            # con `...token-type:jwt` responde 400 "subject_token supports access tokens only".
+            # El subject es el token delegado que recibió el MCP (access_token), así que es correcto.
+            "subject_token_type": TOKEN_TYPE_ACCESS,
             "requested_token_type": TOKEN_TYPE_ACCESS,
-            "audience": audience,
-            "scope": scope,
+            "scope": f"{aud_scope} {scope}".strip(),
         }
         if self._client_secret:
             datos["client_secret"] = self._client_secret

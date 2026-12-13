@@ -71,9 +71,14 @@ def test_inv_k19_scopes_de_vault_minimo_privilegio(clientes):
         "core:pagos:capturar",
         "core:pagos:cancelar",
     }
+    # [031] mcp-tarjetas gana además los scopes del canje MCP→core-tarjetas (aud-core-tarjetas +
+    # capacidades de lectura), también OPCIONALES (mínimo privilegio, se piden por capacidad).
     assert set(clientes["mcp-tarjetas"]["optionalClientScopes"]) == {
         "tokens:tarjeta:emitir",
         "tokens:tarjeta:resolver",
+        "aud-core-tarjetas",
+        "core:tarjetas:leer",
+        "core:tarjetas:movimientos:leer",
     }
     # mcp-reclamos NO tokeniza ⇒ sin scopes de vault.
     assert not clientes["mcp-reclamos"].get("optionalClientScopes")

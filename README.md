@@ -231,7 +231,7 @@ cp .env.example .env        # edita .env y pon ANTHROPIC_API_KEY=sk-ant-...
 
 # 2. Levanta el stack
 ./src/pagos_borde/nginx/tls/gen-cert.sh
-docker compose up -d --build keycloak core-cuentas mcp-cuentas mcp-tarjetas mcp-reclamos \
+docker compose up -d --build keycloak core-cuentas core-tarjetas mcp-cuentas mcp-tarjetas mcp-reclamos \
   tokenizacion redis agentgateway jaeger pagos-borde-app pagos-borde
 
 # 3. Obtén el JWT del usuario de prueba (dura 15 min)
@@ -316,7 +316,6 @@ flowchart TB
 
 | Problema | Solución propuesta |
 |----------|--------------------|
-| **SEC-017**: el canje OBO MCP → core corre relajado en el demo (el core solo verifica la firma del JWT). | Exigir `aud=manubank-core` + scope por capacidad en el core (activar `MANUBANK_CORE_OBO`). |
 | **SEC-010**: el vault no liga el `type` al resolver, así que «otro tipo ⇒ `no_pertenece`» depende solo de un control aguas abajo. | Ligar el `type` en la resolución del vault: rechazar si no coincide con el del `id_ref`. |
 
 ### Consulta de tarjetas
@@ -618,9 +617,11 @@ por enlace) y SEC-018. Detalle en [`WARNING.MD`](WARNING.MD).
 | Aspecto | En el demo | En producción |
 |---------|-----------|---------------|
 | Core de cuentas | Core real (FastAPI + SQLite), sin datos fake: si no responde, devuelve `error_origen`. | Igual, con base de datos gestionada. |
-| Core de tarjetas y reclamos | En memoria (`MANUBANK_CORE_FAKE=true` en el compose). | Core real. |
+| Core de tarjetas | Core real (FastAPI + SQLite, solo lectura; `[031]`), sin datos fake. | Igual, con base de datos gestionada. |
+| Core de reclamos | En memoria (`MANUBANK_CORE_FAKE=true` en el compose). | Core real. |
 | Vault de PII | En memoria dentro de los MCP (`MANUBANK_TOKENIZACION_FAKE=true`); el canje MCP → vault en vivo está pendiente. | Servicio de tokenización con token delegado (`aud=manubank-vault` + scope por tipo). |
-| Tramo MCP → core | Relajado: reenvía el JWT de usuario (SEC-017). | `aud=manubank-core` + scope (`MANUBANK_CORE_OBO`). |
+| Tramo MCP → core (cuentas) | **OBO activo y verificado en vivo** (`MANUBANK_CORE_OBO=true`): el core exige `aud=manubank-core` + scope por capacidad (SEC-017 cerrada). | Igual, con Client Policies anti-escalada de scope + `act` GA. |
+| Tramo MCP → core (tarjetas) | **OBO activo y verificado en vivo** (`MANUBANK_CORE_OBO=true`): el core exige `aud=manubank-core-tarjetas` + scope (SEC-022 cerrada). | Igual, con Client Policies anti-escalada de scope + `act` GA. |
 | Cliente OAuth del pago | `client-secret`. | `private_key_jwt` (RFC 7523) con clave rotada. |
 | TLS del borde | Certificado self-signed (SEC-020). | CA real. |
 | Factor fuerte | Un solo nivel de `acr` (SEC-021). | MFA real + RAR. |
@@ -744,6 +745,13 @@ Core de cuentas aislado, con BD temporal:
 ```bash
 MANUBANK_AUTH_FAKE=true MANUBANK_CORE_DB_PATH=/tmp/core_cuentas.db \
   .venv/bin/python -m src.core_cuentas.server   # http://localhost:9004
+```
+
+Core de tarjetas aislado (solo lectura, `[031]`), con BD temporal:
+
+```bash
+MANUBANK_AUTH_FAKE=true MANUBANK_CORE_DB_PATH=/tmp/core_tarjetas.db \
+  .venv/bin/python -m src.core_tarjetas.server   # http://localhost:9001
 ```
 
 Shell dentro del contenedor del agente:
