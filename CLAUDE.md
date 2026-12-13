@@ -392,6 +392,24 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
   `tests/unit/test_config.py` + `test_core_drop_in.py` (MCP↔core real por HTTP). No toca handlers, schemas
   de tools, system prompt ni `gateway/agentgateway/config.yaml`. **SEC-017** sigue aceptada (tramo MCP→core
   relajado, el core verifica el JWT por firma); alcance solo `mcp-cuentas`. `[023]`
+- **`src/core_tarjetas/` — el core de tarjetas como microservicio real (solo lectura)** `[031]`: espejo
+  estructural **recortado** de `src/core_cuentas/` (`db`/`models`/`repositorio`/`seed`/`seguridad`/`server` +
+  Dockerfile sin `httpx`), **sin** `servicio.py`/`cliente_oidc.py` ni reservas/pagos (tarjetas no tiene
+  operaciones con efecto). Implementa el contrato HTTP que `CoreTarjetasHttp` ya consumía (`GET /tarjetas`,
+  `GET /tarjetas/movimientos`), es **drop-in** a nivel de operaciones. SQLite durable (`:9001`,
+  `/data/core_tarjetas.db`, siembra solo-si-vacío); los flags de control de uso van como `INTEGER` **nullable**
+  (tri-estado `bool|None` preservado punta a punta, Principio VII). Servicio INTERNO en la red **`manubank-core`**
+  (compartida con el core de cuentas), SIN puerto de host y **NO** target del Gateway (Principio X). `[031]`
+- **El MCP de tarjetas consume siempre el core real; el fake sale del arranque** `[031]`: `mcp_tarjetas/server.py`
+  construye con un `_construir_core()` que devuelve **siempre** `CoreTarjetasHttp` — **no** hay rama
+  `Fake() if core_fake else Http()` ni se importa `CoreTarjetasFake` en el server (más estricto que `023`; FR-018,
+  verificado por `tests/unit/test_mcp_tarjetas_arranque.py`). `CoreTarjetasFake` queda **solo** para pruebas,
+  inyectado directo en los handlers. El tramo MCP→core usa **OBO completo** (`aud=manubank-core-tarjetas` + scope
+  `core:tarjetas:{leer,movimientos:leer}`, canje encadenado reusando `shared/seguridad/token_exchange.py`),
+  verificado por el core como resource server (gated por `MANUBANK_APP_TOKEN_AUDIENCE`) y en el cliente gated por
+  `MANUBANK_CORE_OBO`. Realm: cliente `manubank-core-tarjetas` + scope `aud-core-tarjetas`. No toca schemas de
+  tools, system prompt ni el config del Gateway. Tokenización/enmascarado (`008`/`010`) y saneo de glosa (`016`)
+  siguen en el borde del MCP. Integración viva OBO **no verificada en sesión** ⇒ **SEC-022** (clase SEC-017). `[031]`
 - **Step-up de pago (Device Grant + node-oidc-provider) RETIRADO por completo** `[029]`: las features `024`
   (AS de step-up real del borde) y `025` (federación de su login a Keycloak) quedan **retiradas** — el
   Device Authorization Grant, el authorization server `pago-stepup-as` (node-oidc-provider), el cliente

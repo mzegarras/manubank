@@ -18,7 +18,7 @@ from typing import Annotated
 from mcp.server.mcpserver import Context, MCPServer
 from pydantic import Field
 
-from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasFake, CoreTarjetasHttp
+from src.mcp_tarjetas.clients.core_tarjetas import CoreTarjetasHttp
 from src.mcp_tarjetas.handlers.consultar_movimientos import consultar_movimientos_tarjeta
 from src.mcp_tarjetas.handlers.consultar_tarjetas import consultar_tarjetas
 from src.mcp_tarjetas.models import TipoTarjeta
@@ -30,7 +30,31 @@ from src.shared.seguridad.verificacion import validar_credencial, verificador_de
 from src.shared.tokenizacion_cliente import TokenizacionHttp
 
 _config = cargar_config()
-_core = CoreTarjetasFake() if _config.core_fake else CoreTarjetasHttp(_config.core_tarjetas_url)
+
+
+def _construir_core():
+    # [031] Core de tarjetas REAL por HTTP SIEMPRE: el doble en memoria (`CoreTarjetasFake`) quedó
+    # confinado a pruebas y NO se instancia en el camino del producto (FR-018 / research D6); por eso
+    # aquí no hay rama `if _config.core_fake`. En modo real el MCP eleva el transporte a OBO: canjea el
+    # token entrante por uno `aud=manubank-core-tarjetas` con el scope de la capacidad (act=gateway→mcp),
+    # igual que el canje MCP→vault de [018]. Gated por `MANUBANK_CORE_OBO` (default off): en el demo el
+    # tramo corre relajado (reenvía el JWT de usuario, que el core verifica por firma) salvo que se active.
+    delegado = None
+    _core_obo = os.getenv("MANUBANK_CORE_OBO", "false").lower() in ("1", "true", "yes")
+    if _core_obo and _config.token_exchange_url_efectiva and _config.oidc_client_id:
+        from src.shared.seguridad.token_exchange import TokenExchangeHttp
+
+        delegado = TokenExchangeHttp(
+            token_exchange_url=_config.token_exchange_url_efectiva,
+            client_id=_config.oidc_client_id,
+            client_secret=_config.oidc_client_secret,
+        )
+    return CoreTarjetasHttp(
+        _config.core_tarjetas_url, delegado=delegado, core_audiencia="manubank-core-tarjetas"
+    )
+
+
+_core = _construir_core()
 
 
 def _construir_tokenizador():

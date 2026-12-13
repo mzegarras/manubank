@@ -41,20 +41,63 @@ class CoreTarjetasClient(Protocol):
 
 
 class CoreTarjetasHttp:
-    """Implementación real: llama al core por red privada con el JWT del usuario."""
+    """Implementación real: llama al core por red privada.
 
-    def __init__(self, base_url: str, *, timeout: float = 5.0) -> None:
+    [031] **Transporte de credencial elevable a OBO** (única excepción de FR-014, espejo de
+    `CoreCuentasHttp` de [021]): si se inyecta `delegado` (un `ProveedorTokenDelegado`), adjunta un
+    **token delegado** `aud=manubank-core-tarjetas` con el **scope de la capacidad** en `Authorization`
+    (reemplaza el JWT de usuario crudo); sin `delegado`, envía el `jwt_usuario` tal cual (modo
+    prueba/relajado). `http` inyectable (p. ej. el `TestClient` del core en pruebas). El mapeo de errores
+    se conserva (todo `HTTPError`/JSON inválido ⇒ `CoreNoDisponible`) para el drop-in (research D7).
+    """
+
+    # Scopes por capacidad (mínimo privilegio, Principio X). Ver contracts/core-tarjetas.http.md §0.
+    _SCOPE_TARJETAS = "core:tarjetas:leer"
+    _SCOPE_MOVIMIENTOS = "core:tarjetas:movimientos:leer"
+
+    def __init__(
+        self,
+        base_url: str,
+        *,
+        timeout: float = 5.0,
+        http=None,
+        delegado=None,
+        core_audiencia: str = "manubank-core-tarjetas",
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout
+        self._http = http  # objeto estilo httpx con .get; None ⇒ httpx perezoso
+        self._delegado = delegado
+        self._core_audiencia = core_audiencia
+
+    def _cliente(self):
+        if self._http is not None:
+            return self._http
+        return httpx
+
+    def _auth(self, jwt_usuario: str, scope: str) -> str:
+        """Bearer a presentar al core: token delegado OBO (si hay `delegado`) o el JWT crudo."""
+        if self._delegado is None:
+            return jwt_usuario
+        from src.shared.seguridad.token_exchange import TokenDelegadoNoDisponible
+
+        try:
+            return self._delegado.token(
+                subject_token=jwt_usuario, audience=self._core_audiencia, scope=scope
+            )
+        except TokenDelegadoNoDisponible as exc:
+            raise CoreNoDisponible(str(exc)) from exc
 
     def tarjetas_del_usuario(
         self, *, jwt_usuario: str, tipo: TipoTarjeta | None = None
     ) -> list[Tarjeta]:
         try:
-            # El JWT identifica al usuario; el core devuelve SOLO sus tarjetas.
-            resp = httpx.get(
+            # La credencial identifica al usuario; el core devuelve SOLO sus tarjetas.
+            resp = self._cliente().get(
                 f"{self._base_url}/tarjetas",
-                headers={"Authorization": f"Bearer {jwt_usuario}"},
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_TARJETAS)}"
+                },
                 params={"tipo": tipo.value} if tipo else None,
                 timeout=self._timeout,
             )
@@ -75,9 +118,11 @@ class CoreTarjetasHttp:
     ) -> list[MovimientoTarjeta]:
         try:
             # `numero` acota (opcional) a una tarjeta concreta ya validada como propia ([005]).
-            resp = httpx.get(
+            resp = self._cliente().get(
                 f"{self._base_url}/tarjetas/movimientos",
-                headers={"Authorization": f"Bearer {jwt_usuario}"},
+                headers={
+                    "Authorization": f"Bearer {self._auth(jwt_usuario, self._SCOPE_MOVIMIENTOS)}"
+                },
                 params={
                     "anio": anio,
                     "mes": mes,

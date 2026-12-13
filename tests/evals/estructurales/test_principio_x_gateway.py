@@ -32,3 +32,12 @@ def test_servicios_internos_no_se_publican_como_target():
 def test_borde_exige_credencial_de_aplicacion():
     apikey = _config()["mcp"]["policies"]["apiKey"]
     assert apikey["mode"] == "strict"
+
+
+def test_core_tarjetas_no_es_target_del_gateway():
+    """[031] El core de tarjetas es servicio interno: NO se publica como target (FR-013, Principio X)."""
+    targets = _config()["mcp"]["targets"]
+    nombres = {t["name"] for t in targets}
+    hosts = [t["mcp"]["host"] for t in targets]
+    assert "core-tarjetas" not in nombres
+    assert all("core-tarjetas" not in h for h in hosts)

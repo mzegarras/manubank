@@ -1044,6 +1044,38 @@ por `state`↔reserva). El `acr` se verifica en `Servicio.procesar_vuelta`.
 
 ---
 
+## SEC-022 — Tramo MCP→core de tarjetas: OBO diseñado, integración viva no verificada (solo entorno de prueba)
+- **Severidad**: Media
+- **Estado**: Aceptada (temporal)
+- **Fecha de registro**: 2026-12-12
+- **Feature / módulo**: `031` (`mcp-tarjetas` ↔ `core-tarjetas`)
+- **Principio incumplido**: ninguno estructural (clase **SEC-017**: tramo interno MCP→core); Principio X
+  (verificación OBO por salto) está **diseñado** y verificado offline.
+
+**Descripción**: El tramo `mcp-tarjetas → core-tarjetas` se diseñó con **delegación OBO** (token delegado
+`aud=manubank-core-tarjetas` + scope por capacidad `core:tarjetas:{leer,movimientos:leer}`, cadena de
+actor), que el core verifica como **resource server** fail-closed. El diseño está cableado de punta a
+punta: cliente `CoreTarjetasHttp` con `delegado`, verificación en `core_tarjetas/seguridad.py` gated por
+`MANUBANK_APP_TOKEN_AUDIENCE`, realm con el cliente `manubank-core-tarjetas` + scopes, y el
+`docker-compose` activa OBO (`MANUBANK_CORE_OBO=true`). Está **verificado offline** con
+`ProveedorTokenDelegadoFake` (`tests/contract/test_core_tarjetas_resource_server.py`), pero la
+**integración viva** (canje real contra Keycloak con la cascada de audiencias por-cliente) **no se
+ejecutó** en esta sesión. Si en vivo la cascada resultara frágil, el fallback documentado es correr el
+tramo **relajado** (quitar `MANUBANK_CORE_OBO` del MCP y `MANUBANK_APP_TOKEN_AUDIENCE` del core), caso en
+el que aplica plenamente la clase **SEC-017** (el core verifica solo la firma del JWT reenviado, apoyo en
+red privada `manubank-core`).
+**Impacto**: en el fallback relajado, el core de tarjetas no exige `aud` propia ni scope: un JWT de
+usuario válido para otra audiencia podría servir si alcanzara la red privada (que el agente/gateway no
+alcanzan). Solo entorno de prueba.
+**Condición de uso**: Aceptable en demo. Producción: verificar el canje OBO en vivo (cliente
+`manubank-core-tarjetas` GA, Client Policies anti-escalada de scope), igual que la remediación de
+SEC-002/005/017.
+**Detección / verificación**: `tests/contract/test_core_tarjetas_resource_server.py` (401 aud ajena, 403
+scope insuficiente, 200 token correcto, con dobles) y `tests/evals/estructurales/test_principio_x_gateway.py`
+(core-tarjetas no es target del Gateway).
+
+---
+
 <!--
 Plantilla para nuevas entradas:
 

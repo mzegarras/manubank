@@ -88,7 +88,15 @@ services:
       MANUBANK_MCP_TRANSPORT: streamable-http
       MANUBANK_MCP_HOST: 0.0.0.0
       MANUBANK_MCP_PORT: "8000"
-      MANUBANK_CORE_FAKE: "true"
+      # [031] Core real: el MCP de tarjetas deja de usar el core en memoria (ese doble quedó confinado
+      # a pruebas, FR-018) y consulta el microservicio `core-tarjetas` (SQLite durable) por la red
+      # privada `manubank-core`. El tramo MCP→core corre RELAJADO (MANUBANK_CORE_OBO=false ⇒ reenvía el
+      # JWT de usuario, que el core verifica por firma), SIMÉTRICO con mcp-cuentas (SEC-017). El canje
+      # OBO vivo (aud=manubank-core-tarjetas vía scope aud-core-tarjetas + mapper por-cliente) no está
+      # cableado en el realm del demo, así que queda como fallback documentado (SEC-022).
+      MANUBANK_CORE_FAKE: "false"
+      MANUBANK_CORE_TARJETAS_URL: http://core-tarjetas:9001
+      MANUBANK_CORE_OBO: "false"
       # [018] Demo: vault en memoria (fake); ver nota en mcp-cuentas (el tramo OBO del borde sí es vivo).
       MANUBANK_TOKENIZACION_FAKE: "true"
       MANUBANK_TOKENIZACION_URL: http://tokenizacion:9002
@@ -104,9 +112,11 @@ services:
     # Sin `ports:` a propósito (FR-006): sin puerto de host; depuración vía `docker exec`.
     depends_on:
       - tokenizacion
+      - core-tarjetas
     networks:
       - manubank-interna
       - manubank-vault
+      - manubank-core
 
   # MCP de Reclamos [013]: publica preparar_reclamo / presentar_reclamo / consultar_reclamos por
   # streamable-http. Tercer target del gateway. Mismo aislamiento que cuentas/tarjetas: solo
@@ -165,6 +175,34 @@ services:
     # Sin `ports:` a propósito (Principio X): sin puerto de host; depuración vía `docker exec`.
     volumes:
       - core-cuentas-datos:/data
+    networks:
+      - manubank-core
+
+  # Core de Tarjetas [031] — microservicio bancario real (FastAPI + SQLite durable), de SOLO LECTURA.
+  # Espejo recortado de core-cuentas; dueño de la lógica de tarjetas (pertenencia, filtros, periodo).
+  # Servicio INTERNO (Principio X): solo en `manubank-core`, SIN puerto de host y NO target del Gateway.
+  # Verifica el token delegado OBO como resource server (aud=manubank-core-tarjetas + scope).
+  core-tarjetas:
+    build:
+      context: .
+      dockerfile: src/core_tarjetas/docker/Dockerfile
+    environment:
+      MANUBANK_CORE_HOST: 0.0.0.0
+      MANUBANK_CORE_PORT: "9001"
+      MANUBANK_CORE_DB_PATH: /data/core_tarjetas.db
+      MANUBANK_CORE_SEED: "true"
+      # [031] Verificación OIDC del token entrante contra el JWKS del realm (firma + iss + terna).
+      # JWT_AUDIENCE vacío ⇒ verify_aud=False (el mismo verificador sirve al token delegado).
+      # Modo RELAJADO (fallback SEC-022, simétrico con core-cuentas/SEC-017): APP_TOKEN_AUDIENCE
+      # vacío ⇒ el core NO exige OBO (aud propia + scope); verifica el JWT reenviado solo por firma.
+      # El canje encadenado MCP→core (aud=manubank-core-tarjetas vía scope aud-core-tarjetas + mapper
+      # por-cliente) no está cableado en el realm del demo, así que el OBO vivo queda fuera de alcance.
+      MANUBANK_OIDC_ISSUER: ${MANUBANK_OIDC_ISSUER:-http://keycloak:8080/realms/manubank}
+      MANUBANK_JWT_AUDIENCE: ${MANUBANK_JWT_AUDIENCE:-}
+      MANUBANK_APP_TOKEN_AUDIENCE: ${MANUBANK_APP_TOKEN_AUDIENCE:-}
+    # Sin `ports:` a propósito (Principio X): sin puerto de host; depuración vía `docker exec`.
+    volumes:
+      - core-tarjetas-datos:/data
     networks:
       - manubank-core
 
@@ -393,11 +431,15 @@ networks:
   # Jaeger no abre ruta del agente a MCP/vault/almacén; el aislamiento se mantiene (FR-013).
   manubank-observabilidad:
     driver: bridge
-  # [021] Red privada del core: solo core-cuentas + mcp-cuentas (+ keycloak multi-homeado para el
-  # JWKS). NI el agente NI el gateway la alcanzan → el core queda aislado del borde (Principio X).
+  # [021] Red privada del core: core-cuentas + mcp-cuentas + [031] core-tarjetas + mcp-tarjetas
+  # (+ keycloak multi-homeado para el JWKS). NI el agente NI el gateway la alcanzan → el core queda
+  # aislado del borde (Principio X). El aislamiento entre módulos lo sostiene la verificación OBO
+  # por-audiencia del core (un token manubank-core-tarjetas no sirve en manubank-core), no la red.
   manubank-core:
     driver: bridge
 
 volumes:
   # [021] Volumen durable de la BD SQLite del core (sobrevive a reinicios, FR-021).
   core-cuentas-datos:
+  # [031] Volumen durable de la BD SQLite del core de tarjetas (FR-010).
+  core-tarjetas-datos:

@@ -223,6 +223,41 @@
         "include.in.token.scope": "true",
         "display.on.consent.screen": "false"
       }
+    },
+    {
+      "name": "aud-core-tarjetas",
+      "protocol": "openid-connect",
+      "attributes": {
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "aud-core-tarjetas",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "manubank-core-tarjetas",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "core:tarjetas:leer",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
+    },
+    {
+      "name": "core:tarjetas:movimientos:leer",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "false"
+      }
     }
   ],
   "clients": [
@@ -335,7 +370,10 @@
       },
       "optionalClientScopes": [
         "tokens:tarjeta:emitir",
-        "tokens:tarjeta:resolver"
+        "tokens:tarjeta:resolver",
+        "aud-core-tarjetas",
+        "core:tarjetas:leer",
+        "core:tarjetas:movimientos:leer"
       ],
       "protocolMappers": [
         {
@@ -427,6 +465,19 @@
       "enabled": true,
       "clientAuthenticatorType": "client-secret",
       "secret": "secreto-core-prueba",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": false,
+      "publicClient": false,
+      "directAccessGrantsEnabled": false,
+      "attributes": {
+        "standard.token.exchange.enabled": "true"
+      }
+    },
+    {
+      "clientId": "manubank-core-tarjetas",
+      "enabled": true,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "secreto-core-tarjetas-prueba",
       "serviceAccountsEnabled": true,
       "standardFlowEnabled": false,
       "publicClient": false,
