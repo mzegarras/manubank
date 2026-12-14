@@ -118,6 +118,8 @@ Toda la parte técnica está en [`docs/TECNICO.md`](docs/TECNICO.md).
 ¿Aprobarías un pago desde un enlace de WhatsApp, o solo dentro de la app del banco? Abre un
 [issue](https://github.com/mzegarras/manubank/issues) y cuéntame cómo lo resolverías.
 
+Este repo nació de [este post en LinkedIn](https://lnkd.in/p/e85HHAhY). La conversación sigue ahí.
+
 Si el repo te sirvió, una ⭐ ayuda a que llegue a más equipos.
 
 ## Licencia
