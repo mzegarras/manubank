@@ -1,0 +1,18 @@
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant G as Gateway
+    participant M as MCP de Cuentas o Tarjetas
+    participant V as Vault de PII
+    participant C as Core
+    participant K as Keycloak
+
+    A->>G: consultar_movimientos
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    Note over M: Verifica aud y scope
+    M->>V: resuelve el id_ref
+    M->>K: segundo canje
+    M->>C: pertenencia + movimientos
+    M->>M: sanea la glosa y pagina
+    M-->>A: 10 más recientes

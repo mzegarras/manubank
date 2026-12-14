@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant G as Gateway
+    participant M as MCP de Cuentas
+    participant V as Vault de PII
+    participant C as Core de cuentas
+    participant K as Keycloak
+
+    A->>G: preparar_pago
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    M->>V: resuelve la cuenta origen
+    M->>K: segundo canje
+    M->>C: registra la reserva
+    C-->>M: payment_id
+    M-->>A: detalle enmascarado + payment_id

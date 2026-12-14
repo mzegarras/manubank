@@ -1,0 +1,45 @@
+flowchart TB
+    nav(["Navegador del cliente"])
+
+    subgraph z_llm["Zona del LLM (no confiable)"]
+        agente["Agente<br/>LangChain + Claude"]
+    end
+    subgraph z_front["Frontera de confianza"]
+        gw["agentgateway<br/>LLM + MCP Gateway"]
+    end
+    llm["Anthropic"]
+    subgraph z_obs["Red manubank-observabilidad"]
+        jaeger["Jaeger"]
+    end
+    subgraph z_int["Red interna (sin puerto de host)"]
+        mcp_c["MCP Cuentas"]
+        mcp_t["MCP Tarjetas"]
+        mcp_r["MCP Reclamos<br/>(core en memoria en la demo)"]
+    end
+    subgraph z_pagos["Borde de pagos (TLS)"]
+        borde["nginx + app fino"]
+    end
+    subgraph z_vault["Red manubank-vault"]
+        vault["Vault de PII"]
+        redis[("Redis")]
+    end
+    subgraph z_core["Red manubank-core"]
+        core_c["Core de cuentas"]
+        core_t["Core de tarjetas"]
+    end
+    kc["Keycloak<br/>Presente en las redes borde, interna, vault y core"]
+
+    agente --> gw
+    gw --> llm
+    gw --> jaeger
+    gw --> mcp_c
+    gw --> mcp_t
+    gw --> mcp_r
+    mcp_c --> core_c
+    mcp_t --> core_t
+    mcp_c -->|"diseño"| vault
+    mcp_t -->|"diseño"| vault
+    vault --> redis
+    nav --> borde
+    borde --> core_c
+    core_c -->|"cliente OAuth del pago"| kc

@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    participant U as Usuario
+    participant KC as Keycloak
+    participant A as Agente
+    participant GW as Gateway
+    participant MCP as MCP
+    participant C as Core
+    participant V as Vault
+
+    U->>KC: inicia sesión
+    KC-->>U: JWT de usuario
+    Note over A: El LLM nunca ve el JWT
+    A->>GW: app-token + JWT de usuario
+    GW->>KC: valida y canjea
+    KC-->>GW: token para el MCP
+    GW->>MCP: token delegado
+    Note over MCP: Verifica aud y scope
+    MCP->>KC: segundo canje
+    KC-->>MCP: token para el core
+    MCP->>C: consulta por sub
+    Note over C: Verifica aud y scope
+    MCP->>V: tokeniza o resuelve
+    MCP-->>A: id_ref + masked

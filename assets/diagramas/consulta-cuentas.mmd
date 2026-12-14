@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant G as Gateway
+    participant M as MCP de Cuentas
+    participant C as Core de cuentas
+    participant V as Vault de PII
+    participant K as Keycloak
+
+    A->>G: consultar_cuentas
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    Note over M: Verifica aud y scope
+    M->>K: segundo canje
+    M->>C: cuentas del usuario
+    M->>V: tokeniza los números
+    M-->>A: cuentas enmascaradas

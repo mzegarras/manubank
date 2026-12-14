@@ -1,0 +1,25 @@
+sequenceDiagram
+    autonumber 9
+    participant A as Modelo (LLM)
+    participant X as Código del agente
+    participant M as MCP de Cuentas
+    participant N as Navegador del cliente
+    participant B as Borde de pagos
+    participant C as Core de cuentas
+    participant K as Keycloak
+
+    A->>M: confirmar_pago
+    M-->>X: enlace de pago
+    Note over A,X: El modelo nunca ve el enlace
+    X-->>N: entrega el enlace
+    N->>B: abre el enlace
+    B->>C: inicia la autorización
+    C->>K: registra la solicitud
+    B-->>N: redirige al login
+    N->>K: inicia sesión y aprueba
+    N->>B: vuelve con el código
+    B->>C: reenvía la vuelta
+    C->>K: canjea el código
+    C->>C: verifica y captura
+    M->>C: consulta el estado
+    M-->>A: pago realizado, folio

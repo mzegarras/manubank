@@ -1,0 +1,17 @@
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant G as Gateway
+    participant M as MCP de Tarjetas
+    participant C as Core de tarjetas
+    participant V as Vault de PII
+    participant K as Keycloak
+
+    A->>G: consultar_tarjetas
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    Note over M: Verifica aud y scope
+    M->>K: segundo canje
+    M->>C: tarjetas del usuario
+    M->>V: tokeniza los PAN
+    M-->>A: tarjetas enmascaradas + flags

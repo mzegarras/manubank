@@ -117,63 +117,26 @@ el vault. Si el contexto del modelo se filtra, no se filtra ningún número real
 
 ### Vista 1 — Topología de red
 
-Qué red habla con cuál. Las líneas punteadas son verificación de identidad. Las flechas marcadas
-«diseño» no se usan en la demo: ahí la tokenización corre en memoria dentro de cada MCP.
+Qué red habla con cuál. Las flechas marcadas «diseño» no se usan en la demo: ahí la tokenización
+corre en memoria dentro de cada MCP.
 
-```mermaid
-flowchart LR
-    subgraph z_llm["Zona del LLM (no confiable)"]
-        agente["Agente<br/>LangChain + Claude"]
-    end
-    subgraph z_front["Frontera de confianza"]
-        gw["agentgateway<br/>LLM + MCP Gateway"]
-    end
-    subgraph z_int["Red interna (sin puerto de host)"]
-        mcp_c["MCP Cuentas"]
-        mcp_t["MCP Tarjetas"]
-        mcp_r["MCP Reclamos<br/>(core en memoria en la demo)"]
-    end
-    subgraph z_core["Red manubank-core"]
-        core_c["Core de cuentas"]
-        core_t["Core de tarjetas"]
-    end
-    subgraph z_vault["Red manubank-vault"]
-        vault["Vault de PII"]
-        redis[("Redis")]
-    end
-    subgraph z_obs["Red manubank-observabilidad"]
-        jaeger["Jaeger"]
-    end
-    subgraph z_pagos["Borde de pagos (TLS)"]
-        borde["nginx + app fino"]
-    end
-    kc["Keycloak"]
-    llm["Anthropic"]
-    nav(["Navegador del cliente"])
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/topologia-oscuro.svg">
+  <img alt="Topología de red de ManuBank: el agente solo alcanza el gateway; el gateway alcanza Anthropic, Jaeger y los tres MCP; los MCP de cuentas y tarjetas alcanzan su core y el vault; el navegador del cliente entra por el borde de pagos hacia el core de cuentas." src="../assets/diagramas/topologia-claro.svg">
+</picture>
 
-    agente --> gw
-    gw --> llm
-    gw --> mcp_c
-    gw --> mcp_t
-    gw --> mcp_r
-    gw --> jaeger
-    mcp_c --> core_c
-    mcp_t --> core_t
-    mcp_c -->|"diseño"| vault
-    mcp_t -->|"diseño"| vault
-    vault --> redis
-    nav --> borde
-    borde --> core_c
-    core_c -->|"cliente OAuth del pago"| kc
-    gw -.-> kc
-    mcp_c -.-> kc
-    mcp_t -.-> kc
-    mcp_r -.-> kc
-    core_c -.-> kc
-    core_t -.-> kc
-    vault -.-> kc
-    nav -.-> kc
-```
+**Quién verifica identidad contra Keycloak.** El diagrama no dibuja estas líneas para que se lea;
+todas existen:
+
+| Componente | Qué hace con Keycloak |
+|------------|-----------------------|
+| Gateway | Valida el JWT de usuario (JWKS, `iss`, `aud`) y pide el token delegado de cada MCP (token-exchange, RFC 8693). |
+| MCP de Cuentas, Tarjetas y Reclamos | Verifican el token delegado que reciben (`aud` + scope) como resource server (RFC 9068). Cuentas y Tarjetas piden además el token delegado para su core. |
+| Core de cuentas y core de tarjetas | Verifican el token delegado del MCP (`aud` + scope). El core de cuentas es además el cliente OAuth del pago. |
+| Vault de PII | Verifica el token delegado del MCP (`aud=manubank-vault` + scope por tipo). En la demo no se usa: la tokenización corre en memoria dentro de cada MCP. |
+| Navegador del cliente | Inicia sesión en Keycloak para aprobar un pago. |
+
+Fuente del diagrama: [`assets/diagramas/topologia.mmd`](../assets/diagramas/topologia.mmd).
 
 Tres propiedades a retener:
 
@@ -186,31 +149,24 @@ Tres propiedades a retener:
 
 Cómo cambia el token en cada salto de una consulta.
 
-```mermaid
-sequenceDiagram
-    participant U as Usuario
-    participant KC as Keycloak
-    participant A as Agente
-    participant GW as Gateway
-    participant MCP as MCP
-    participant V as Vault
-    participant C as Core
-    U->>KC: login, fuera de banda
-    KC-->>U: JWT de usuario (RS256, 15 min)
-    Note over A: El LLM nunca ve el JWT. Lo inyecta el wrapper de la tool.
-    A->>GW: app-token + JWT de usuario (x-user-authorization)
-    GW->>KC: valida JWT (JWKS, iss, aud) y pide token-exchange (RFC 8693)
-    KC-->>GW: token delegado (aud = ese MCP, scope mínimo)
-    GW->>MCP: token delegado
-    Note over MCP: Verifica aud + scope como resource server (RFC 9068)
-    MCP->>KC: segundo canje (RFC 8693)
-    KC-->>MCP: token delegado (aud = ese core, scope mínimo)
-    MCP->>C: consulta filtrada por sub
-    Note over C: Verifica aud + scope antes de responder
-    MCP->>V: tokeniza la salida o resuelve un id_ref
-    Note over MCP,V: En la demo la tokenización corre en memoria dentro del MCP
-    MCP-->>A: id_ref + masked, nunca el número real
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/identidad-oscuro.svg">
+  <img alt="Cómo cambia el token en cada salto: el usuario obtiene un JWT en Keycloak, el agente lo presenta al gateway, el gateway lo canjea por un token para el MCP, y el MCP lo canjea por otro para el core." src="../assets/diagramas/identidad-claro.svg">
+</picture>
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1–2 | Usuario ↔ Keycloak | Login fuera de banda. Keycloak firma el JWT de usuario (RS256, vigencia de 15 min). |
+| — | Agente | El LLM nunca ve el JWT: lo inyecta el wrapper de la tool y está excluido del schema que ve el modelo. |
+| 3 | Agente → Gateway | App-token en `Authorization` y JWT de usuario en la cabecera `x-user-authorization`. |
+| 4–5 | Gateway ↔ Keycloak | El gateway valida el JWT (JWKS, `iss`, `aud`) y pide un token-exchange (RFC 8693). Recibe un token delegado con `aud` = ese MCP y el scope mínimo de la capacidad. |
+| 6 | Gateway → MCP | El MCP recibe solo el token delegado y verifica `aud` + scope como resource server (RFC 9068) antes de ejecutar nada. |
+| 7–8 | MCP ↔ Keycloak | Segundo canje (RFC 8693): el MCP cambia el token que recibió por uno con `aud` = ese core y el scope mínimo. |
+| 9 | MCP → Core | Consulta filtrada por el `sub` del token. El core verifica `aud` + scope antes de responder. |
+| 10 | MCP → Vault | Tokeniza la salida o resuelve un `id_ref`. En la demo esto corre en memoria dentro del MCP. |
+| 11 | MCP → Agente | Devuelve `id_ref` + `masked`, nunca el número real. |
+
+Fuente del diagrama: [`assets/diagramas/identidad.mmd`](../assets/diagramas/identidad.mmd).
 
 El segundo canje (MCP → core) está activo y verificado en vivo para cuentas y tarjetas (SEC-017 y
 SEC-022, cerradas). Reclamos no lo hace: su core corre en memoria en la demo. La cadena de actor
@@ -279,8 +235,12 @@ reclamos y pagos están en la [Guía de operación](#7-guía-de-operación).
 
 ## 4. Capacidades y patrones de defensa
 
-Cada capacidad sigue el mismo formato: qué hace, un ejemplo, el diagrama del flujo con los RFC por
-tramo, las consideraciones de seguridad y lo pendiente.
+Cada capacidad sigue el mismo formato: qué hace, un ejemplo, el diagrama del flujo con sus pasos
+numerados, una tabla con el detalle de cada paso (tokens, scopes y RFC), las consideraciones de
+seguridad y lo pendiente.
+
+Los diagramas son imágenes generadas desde las fuentes Mermaid de `assets/diagramas/`. Para
+cambiarlos, edita el `.mmd` y corre `./scripts/generar_diagramas.sh`.
 
 ### Consulta de cuentas
 
@@ -297,25 +257,24 @@ opaca (`id_ref`) y el número enmascarado (`masked`, p. ej. `*** 1234`).
 
 **Flujo.**
 
-```mermaid
-flowchart TB
-  subgraph EJ["Ejemplo — Usuario: «lista mis cuentas con saldo»"]
-    direction LR
-    LLM["Agente · tool consultar_cuentas<br/>(solo ve id_ref + masked)"]
-    GW["Gateway (agentgateway)"]
-    MCP["MCP de Cuentas"]
-    CORE["Core de cuentas"]
-    VAULT["Vault de PII<br/>(en memoria en la demo)"]
-    KC["Keycloak"]
-    LLM -->|"1 · app-token (Authorization) + JWT usuario (x-user-authorization)"| GW
-    GW -->|"2 · canje OBO · token delegado<br/>aud=mcp-cuentas · scope cuentas:leer<br/>RFC 8693 · RFC 8707"| MCP
-    MCP -->|"3 · filtra por sub (pertenencia)"| CORE
-    MCP -->|"4 · tokeniza nº de cuenta → id_ref + masked"| VAULT
-    MCP -->|"5 · responde: *** 1234 S/ 1,530.75 · *** 9876 $ 240.00"| LLM
-    GW -. "valida JWT usuario (JWKS · RS256 · iss · aud)" .-> KC
-    MCP -. "verifica token delegado (aud + scope · RFC 9068)" .-> KC
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/consulta-cuentas-oscuro.svg">
+  <img alt="Consulta de cuentas: el agente llama al gateway, el gateway canjea el token, el MCP de Cuentas consulta el core, tokeniza los números y responde con las cuentas enmascaradas." src="../assets/diagramas/consulta-cuentas-claro.svg">
+</picture>
+
+Ejemplo: «lista mis cuentas con saldo».
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1 | Agente → Gateway | Tool `consultar_cuentas`. App-token en `Authorization` y JWT de usuario en `x-user-authorization`. |
+| 2 | Gateway → Keycloak | Valida el JWT de usuario (JWKS, RS256, `iss`, `aud`) y hace el canje OBO (RFC 8693, audiencia por RFC 8707). |
+| 3 | Gateway → MCP | Token delegado con `aud=manubank-mcp-cuentas` y scope `cuentas:leer`. El MCP lo verifica como resource server (`aud` + scope, RFC 9068). |
+| 4 | MCP → Keycloak | Segundo canje: token con `aud=manubank-core` y scope `core:cuentas:leer`. |
+| 5 | MCP → Core de cuentas | El core filtra por `sub` (pertenencia) y devuelve las cuentas con su número real. |
+| 6 | MCP → Vault | Tokeniza cada número de cuenta: `id_ref` + `masked`. En la demo corre en memoria dentro del MCP. |
+| 7 | MCP → Agente | Responde, por ejemplo: `*** 1234` S/ 1,530.75 y `*** 9876` $ 240.00. El agente solo ve `id_ref` + `masked`. |
+
+Fuente del diagrama: [`assets/diagramas/consulta-cuentas.mmd`](../assets/diagramas/consulta-cuentas.mmd).
 
 **Seguridad.**
 
@@ -350,25 +309,24 @@ disponible» y nunca se asume un valor por defecto. El PAN sale tokenizado igual
 
 **Flujo.**
 
-```mermaid
-flowchart TB
-  subgraph EJ["Ejemplo — Usuario: «¿mis tarjetas tienen compras por internet?»"]
-    direction LR
-    LLM["Agente · tool consultar_tarjetas<br/>(id_ref + masked + flags)"]
-    GW["Gateway"]
-    MCP["MCP de Tarjetas"]
-    CORE["Core de tarjetas"]
-    VAULT["Vault de PII<br/>(en memoria en la demo)"]
-    KC["Keycloak"]
-    LLM -->|"1 · app-token + JWT usuario"| GW
-    GW -->|"2 · OBO · aud=mcp-tarjetas · scope tarjetas:leer<br/>RFC 8693 · RFC 8707"| MCP
-    MCP -->|"3 · filtra por sub (pertenencia)"| CORE
-    MCP -->|"4 · tokeniza PAN → id_ref + masked"| VAULT
-    MCP -->|"5 · responde: Visa ***4321 internet habilitada · Mastercard ***6789 deshabilitada"| LLM
-    GW -. "valida JWT (JWKS)" .-> KC
-    MCP -. "verifica token delegado · RFC 9068" .-> KC
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/consulta-tarjetas-oscuro.svg">
+  <img alt="Consulta de tarjetas: el agente llama al gateway, el gateway canjea el token, el MCP de Tarjetas consulta el core de tarjetas, tokeniza los PAN y responde con las tarjetas enmascaradas y sus flags." src="../assets/diagramas/consulta-tarjetas-claro.svg">
+</picture>
+
+Ejemplo: «¿mis tarjetas tienen compras por internet?».
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1 | Agente → Gateway | Tool `consultar_tarjetas`. App-token y JWT de usuario, igual que en cuentas. |
+| 2 | Gateway → Keycloak | Valida el JWT (JWKS) y hace el canje OBO (RFC 8693, RFC 8707). |
+| 3 | Gateway → MCP | Token delegado con `aud=manubank-mcp-tarjetas` y scope `tarjetas:leer`. El MCP lo verifica (RFC 9068). |
+| 4 | MCP → Keycloak | Segundo canje: token con `aud=manubank-core-tarjetas` y scope `core:tarjetas:leer`. |
+| 5 | MCP → Core de tarjetas | El core filtra por `sub` (pertenencia) y devuelve las tarjetas con su PAN y sus flags de uso. |
+| 6 | MCP → Vault | Tokeniza cada PAN: `id_ref` + `masked`. En la demo corre en memoria dentro del MCP. |
+| 7 | MCP → Agente | Responde, por ejemplo: Visa `***4321` internet habilitada y Mastercard `***6789` deshabilitada. El agente ve `id_ref` + `masked` + flags. |
+
+Fuente del diagrama: [`assets/diagramas/consulta-tarjetas.mmd`](../assets/diagramas/consulta-tarjetas.mmd).
 
 **Seguridad.**
 
@@ -407,25 +365,25 @@ resultante.
 
 **Flujo.**
 
-```mermaid
-flowchart TB
-  subgraph EJ["Ejemplo — Usuario: «movimientos de mi cuenta de ahorros de noviembre»"]
-    direction LR
-    LLM["Agente · consultar_movimientos_cuenta/_tarjeta<br/>envía id_ref (opaco) + periodo"]
-    GW["Gateway"]
-    MCP["MCP de Cuentas / Tarjetas<br/>(sanea glosa · pagina)"]
-    CORE["Core de cuentas / de tarjetas"]
-    VAULT["Vault de PII<br/>(en memoria en la demo)"]
-    KC["Keycloak"]
-    LLM -->|"1 · app-token + JWT usuario (id_ref + periodo)"| GW
-    GW -->|"2 · OBO · scope ...:movimientos:leer<br/>RFC 8693 · RFC 8707"| MCP
-    MCP -->|"3 · resuelve id_ref → nº real"| VAULT
-    MCP -->|"4 · valida pertenencia aguas arriba + consulta movimientos"| CORE
-    MCP -->|"5 · sanea glosa + 10 más recientes → responde"| LLM
-    GW -. "valida JWT (JWKS)" .-> KC
-    MCP -. "verifica token delegado · RFC 9068" .-> KC
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/consulta-movimientos-oscuro.svg">
+  <img alt="Consulta de movimientos: el agente envía un id_ref y un periodo; el MCP resuelve el id_ref en el vault, valida la pertenencia y consulta el core, sanea la glosa, pagina y responde." src="../assets/diagramas/consulta-movimientos-claro.svg">
+</picture>
+
+Ejemplo: «movimientos de mi cuenta de ahorros de noviembre».
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1 | Agente → Gateway | Tool `consultar_movimientos_cuenta` o `consultar_movimientos_tarjeta`. Envía el `id_ref` (opaco) y el periodo, con app-token y JWT de usuario. |
+| 2 | Gateway → Keycloak | Valida el JWT (JWKS) y hace el canje OBO (RFC 8693, RFC 8707). |
+| 3 | Gateway → MCP | Token delegado con scope `cuentas:movimientos:leer` o `tarjetas:movimientos:leer`. El MCP lo verifica (RFC 9068). |
+| 4 | MCP → Vault | Resuelve el `id_ref` al número real, solo para uso interno. En la demo corre en memoria dentro del MCP. |
+| 5 | MCP → Keycloak | Segundo canje: token para el core de cuentas o de tarjetas, con scope de movimientos. |
+| 6 | MCP → Core | Valida la pertenencia aguas arriba y consulta los movimientos del periodo. |
+| 7 | MCP | Sanea la glosa de forma determinista y recorta a los 10 más recientes. |
+| 8 | MCP → Agente | Responde la página, con `total`, `hay_mas` y la marca de periodo asumido si no se indicó el mes. |
+
+Fuente del diagrama: [`assets/diagramas/consulta-movimientos.mmd`](../assets/diagramas/consulta-movimientos.mmd).
 
 **Seguridad.** **SEC-004** (Alta, aceptada, mitigada parcialmente) · LLM01:2025 + LLM02:2025. La
 glosa es texto no confiable del origen: puede traer PII embebida y es un vector de inyección
@@ -469,27 +427,29 @@ no usa el vault.
 
 **Flujo.**
 
-```mermaid
-flowchart TB
-  subgraph EJ["Ejemplo — Usuario: «quiero reclamar ese cargo» (dos pasos)"]
-    direction LR
-    LLM["Agente · preparar / presentar / consultar_reclamos"]
-    GW["Gateway"]
-    MCP["MCP de Reclamos<br/>(token un-solo-uso = gate + idempotencia)"]
-    CORE["Core de reclamos<br/>(en memoria en la demo)"]
-    KC["Keycloak"]
-    LLM -->|"1 · preparar_reclamo (id_movimiento)"| GW
-    GW -->|"2 · OBO scope reclamos:preparar<br/>RFC 8693 · RFC 8707"| MCP
-    MCP -->|"3 · valida pertenencia por sub"| CORE
-    MCP -->|"4 · emite token de confirmación + detalle"| LLM
-    LLM -->|"5 · presentar_reclamo + token"| GW
-    GW -->|"6 · OBO scope reclamos:presentar"| MCP
-    MCP -->|"7 · crea reclamo (token→folio, idempotente)"| CORE
-    MCP -->|"8 · responde folio REC-7F3A2C"| LLM
-    GW -. "valida JWT (JWKS)" .-> KC
-    MCP -. "verifica token delegado · RFC 9068" .-> KC
-  end
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/reclamos-oscuro.svg">
+  <img alt="Reclamo en dos pasos: preparar_reclamo valida la pertenencia y emite un token de confirmación; tras la confirmación del usuario, presentar_reclamo comprueba el token de un solo uso, crea el reclamo y devuelve el folio." src="../assets/diagramas/reclamos-claro.svg">
+</picture>
+
+Ejemplo: «quiero reclamar ese cargo» (dos pasos).
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1 | Agente → Gateway | Tool `preparar_reclamo` con el `id_movimiento` (no es PII). |
+| 2 | Gateway → Keycloak | Valida el JWT (JWKS) y hace el canje OBO (RFC 8693, RFC 8707). |
+| 3 | Gateway → MCP | Token delegado con scope `reclamos:preparar`. El MCP lo verifica (RFC 9068). |
+| 4 | MCP → Core de reclamos | Valida la pertenencia del movimiento por `sub`. En la demo este core corre en memoria dentro del MCP. |
+| 5 | MCP → Agente | Emite el token de confirmación de un solo uso y el detalle a confirmar. |
+| — | Usuario | Confirma en la conversación. |
+| 6 | Agente → Gateway | Tool `presentar_reclamo` con el token de confirmación. |
+| 7 | Gateway → Keycloak | Valida el JWT y hace el canje OBO. |
+| 8 | Gateway → MCP | Token delegado con scope `reclamos:presentar`. |
+| 9 | MCP | Comprueba el token de confirmación: es el gate verificable en código y la clave de idempotencia. |
+| 10 | MCP → Core de reclamos | Crea el reclamo (token → folio: un reintento devuelve el mismo folio). |
+| 11 | MCP → Agente | Responde el folio, por ejemplo `REC-7F3A2C`. |
+
+Fuente del diagrama: [`assets/diagramas/reclamos.mmd`](../assets/diagramas/reclamos.mmd).
 
 **Seguridad.** Como operación con efecto cae en **LLM06:2025 (Excessive Agency)**, acotada por el
 gate de confirmación.
@@ -539,33 +499,52 @@ al LLM.**
 
 **Flujo.**
 
-```mermaid
-flowchart TB
-  subgraph EJ["Ejemplo — Usuario: «transfiere 50 soles de ahorros a la cuenta de Ana» (dos pasos + autorización fuerte)"]
-    direction LR
-    LLM["Agente · preparar_pago / confirmar_pago<br/>wrapper hace el polling · URL fuera del LLM"]
-    GW["Gateway"]
-    MCP["MCP de Cuentas (sin puerto)"]
-    CORE["Core de cuentas<br/>(cliente OAuth del pago)"]
-    VAULT["Vault de PII<br/>(en memoria en la demo)"]
-    BORDE["Borde de pagos<br/>nginx + app fino (TLS · 2 rutas)"]
-    NAV(["Navegador del cliente"])
-    KC["Keycloak (authorization server)"]
-    LLM -->|"1 · preparar_pago (id_ref origen)"| GW
-    GW -->|"2 · OBO cuentas:pagos:preparar<br/>RFC 8693 · RFC 8707"| MCP
-    MCP -->|"3 · resuelve id_ref origen"| VAULT
-    MCP -->|"4 · registra reserva (valida fondos) → payment_id"| CORE
-    MCP -->|"5 · detalle enmascarado + payment_id (pide confirmación)"| LLM
-    LLM -->|"6 · confirmar_pago (OBO cuentas:pagos:confirmar)"| GW
-    MCP -->|"7 · emite enlace /pagar/payment_id · el wrapper lo abre (no al LLM)"| LLM
-    NAV -->|"8 · abre el enlace"| BORDE
-    BORDE -->|"9 · inicia autorización / reenvía la vuelta (code, state, iss)"| CORE
-    CORE -->|"10 · PAR+PKCE (client-secret en la demo) · verifica token · iss · binding · sub · acr → autoriza+captura"| KC
-    MCP -->|"11 · (polling) estado reserva → folio PAG-4B81D9"| LLM
-    BORDE -. "redirige el navegador a login (Auth Code · RFC 6749)" .-> NAV
-    NAV -. "login fuerte + aprobación (PKCE · RFC 7636)" .-> KC
-  end
-```
+**Parte 1: preparar el pago.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/pago-preparar-oscuro.svg">
+  <img alt="Preparar el pago: el MCP de Cuentas resuelve la cuenta origen, registra la reserva en el core y devuelve al agente el detalle enmascarado y el payment_id." src="../assets/diagramas/pago-preparar-claro.svg">
+</picture>
+
+Ejemplo: «transfiere 50 soles de ahorros a la cuenta de Ana».
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 1 | Agente → Gateway | Tool `preparar_pago` con el `id_ref` de la cuenta origen. |
+| 2 | Gateway → Keycloak | Valida el JWT (JWKS) y hace el canje OBO (RFC 8693, RFC 8707). |
+| 3 | Gateway → MCP | Token delegado con scope `cuentas:pagos:preparar`. El MCP de Cuentas no publica puerto. |
+| 4 | MCP → Vault | Resuelve el `id_ref` de la cuenta origen. En la demo corre en memoria dentro del MCP. |
+| 5 | MCP → Keycloak | Segundo canje: token con `aud=manubank-core` y scope `core:pagos:registrar`. |
+| 6 | MCP → Core de cuentas | Registra la reserva: valida pertenencia y fondos, sin retener saldo. |
+| 7 | Core → MCP | Devuelve el `payment_id`, que es el gate y la clave de idempotencia. |
+| 8 | MCP → Agente | Detalle enmascarado (origen y beneficiario) + `payment_id`. El agente pide confirmación al usuario. |
+
+**Parte 2: aprobar y capturar.**
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/diagramas/pago-aprobar-oscuro.svg">
+  <img alt="Aprobar el pago: confirmar_pago emite un enlace que intercepta el código del agente; el cliente lo abre en su navegador, inicia sesión en Keycloak y aprueba; el core verifica la vuelta y captura; el agente recibe el folio." src="../assets/diagramas/pago-aprobar-claro.svg">
+</picture>
+
+| Paso | Tramo | Detalle |
+|------|-------|---------|
+| 9 | Agente → MCP | Tool `confirmar_pago`, por el gateway y con canje OBO a scope `cuentas:pagos:confirmar` (el diagrama omite el gateway para que se lea). |
+| 10 | MCP → código del agente | Emite el enlace `/pagar/{payment_id}` del borde de pagos. El wrapper lo intercepta (HTTPS + allowlist) y nunca lo pasa al LLM. |
+| 11 | Código del agente → cliente | Entrega el enlace. En la demo lo imprime en la consola. |
+| 12 | Navegador → Borde de pagos | Abre `/pagar/{payment_id}`. El borde es nginx + una app fina con TLS y solo dos rutas. |
+| 13 | Borde → Core de cuentas | Pide iniciar la autorización. El core genera `state` y `code_verifier`. |
+| 14 | Core → Keycloak | Registra la solicitud por PAR (RFC 9126) con PKCE (RFC 7636). En la demo el core se autentica con client-secret; `private_key_jwt` (RFC 7523) queda para producción. |
+| 15 | Borde → Navegador | Redirige al login de Keycloak (Authorization Code, RFC 6749). |
+| 16 | Navegador → Keycloak | El cliente inicia sesión con factor fuerte y aprueba. |
+| 17 | Navegador → Borde | Vuelve a `/callback` con `code`, `state` e `iss`. |
+| 18 | Borde → Core | Reenvía la vuelta tal cual. El borde no guarda secretos ni decide nada. |
+| 19 | Core → Keycloak | Canjea el código por el token (PKCE). |
+| 20 | Core | Verifica, offline y fail-closed: `state` de un solo uso ↔ reserva (binding), `iss` (RFC 9207), firma del token (JWKS), `sub` == dueño y `acr` (en la demo el `acr` exigido está vacío, SEC-021). Solo entonces autoriza y captura de forma atómica. |
+| 21 | MCP → Core | El wrapper de `confirmar_pago` sondea el estado de la reserva. |
+| 22 | MCP → Agente | Pago realizado, con folio (por ejemplo `PAG-4B81D9`). |
+
+Fuentes de los diagramas: [`pago-preparar.mmd`](../assets/diagramas/pago-preparar.mmd) y
+[`pago-aprobar.mmd`](../assets/diagramas/pago-aprobar.mmd).
 
 **Seguridad.** Como acción con efecto cae en **LLM06:2025 (Excessive Agency)**, acotada por el gate
 de confirmación más la autorización fuerte.

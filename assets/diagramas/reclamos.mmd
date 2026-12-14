@@ -1,0 +1,20 @@
+sequenceDiagram
+    autonumber
+    participant A as Agente
+    participant G as Gateway
+    participant M as MCP de Reclamos
+    participant C as Core de reclamos
+    participant K as Keycloak
+
+    A->>G: preparar_reclamo
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    M->>C: valida la pertenencia
+    M-->>A: token de confirmación + detalle
+    Note over A: El usuario confirma
+    A->>G: presentar_reclamo + token
+    G->>K: valida el JWT y canjea
+    G->>M: token delegado
+    M->>M: comprueba el token de un solo uso
+    M->>C: crea el reclamo
+    M-->>A: folio

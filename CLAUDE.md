@@ -604,7 +604,7 @@ fuente canónica de restricciones de campos; `contracts/*.md` definen invariante
   los obligatorios de la constitución (periodos relativos, datos ausentes, glosa inyectada, datos de
   tercero, falla de origen). `[006]`
 - Cuando te pida "cerrar la feature", ejecuta verificar working tree limpio y comitear los pendientes, corre los test (para ver si fallan), checkout main, merge --no-ff de la rama de la feature con el mensaje "Merge de las feature NNN: <nombre>", borrar la rama local y mostrar git log --oneline --graph -10. Adicionalmente, actualiza el estado de la spec(en el archivo) `NNN-nombre-feature/spec.md` actualizar el **Status**: `Publicado`. También, actualiza la tabla de `specs/README.md` —la fila de esta spec (número, nombre, qué aporta, estado, rama) y, si sustituye o modifica algo de una spec anterior, anótalo en el estado de LAS DOS; revisa todas mis specs porque es la inicialización del fichero `specs/README.md`. Ademas actualiza el 
-`README.md` con los comandos para ejecutar y testear.
+`README.md` con los comandos para ejecutar y testear. Por último, si la feature cambió la arquitectura o algún flujo (componentes, redes, tokens, pasos de una capacidad), actualiza la fuente Mermaid correspondiente en `assets/diagramas/*.mmd`, regenera los SVG con `./scripts/generar_diagramas.sh` (nunca edites los SVG a mano) y ajusta la tabla de detalle por paso de ese diagrama en `docs/TECNICO.md`; incluye fuentes, SVG y tabla en el mismo commit.
 
 ## Spec-kit
 
