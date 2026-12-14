@@ -42,34 +42,27 @@ Ningún control depende de que el LLM "se porte bien". Todos están en código, 
 | El agente ejecuta algo que no pediste. | **Dos pasos** con un token de confirmación que se verifica en código. |
 | Un prompt injection vacía una cuenta. | **Autorización fuera de banda**: apruebas tú en el banco, y el enlace nunca pasa por el LLM. |
 
+## Arquitectura
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagramas/arquitectura-oscuro.svg">
+  <img alt="Arquitectura de ManuBank: el cliente conversa con el agente; el agente solo sale por el MCP gateway hacia los servicios MCP de cuentas y pagos, tarjetas y reclamos; estos hablan con los cores del banco. Los MCP de cuentas y tarjetas usan un servicio tokenizador con Redis (diseño; en la demo corre dentro de cada MCP). Keycloak emite un permiso por cada salto. El cliente aprueba los pagos en una página del banco, fuera del chat." src="assets/diagramas/arquitectura-claro.svg">
+</picture>
+
+Las cajas resaltadas son los controles que no dependen del modelo. Los servicios MCP ocultan los
+números reales y limpian los textos antes de que lleguen al agente. El servicio tokenizador y Redis
+van con borde punteado porque son el diseño: en la demo esa función corre dentro de cada MCP. El
+detalle de redes y tokens está en [Arquitectura](docs/TECNICO.md#2-arquitectura).
+
 ## Cómo se mueve el dinero
 
-```mermaid
-sequenceDiagram
-    actor C as Cliente
-    participant A as Modelo (LLM)
-    participant X as Código del agente
-    participant G as Gateway
-    participant M as MCP
-    participant B as Banco (core)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/diagramas/flujo-pago-oscuro.svg">
+  <img alt="Flujo de un pago: el cliente pide la transferencia, el modelo la prepara a través del gateway y el MCP, el banco la reserva, el cliente la aprueba en la página del banco y el banco la captura. El modelo nunca ve el enlace de aprobación." src="assets/diagramas/flujo-pago-claro.svg">
+</picture>
 
-    C->>A: "Transfiere 50 soles a Ana"
-    A->>G: preparar_pago
-    G->>M: token delegado, permiso mínimo
-    M->>B: reserva el pago (valida fondos)
-    M-->>A: importe y cuentas enmascaradas
-    A-->>C: "S/ 50.00 de *** 1234 a *** 0111. ¿Confirmas?"
-    C->>A: "Sí"
-    A->>G: confirmar_pago
-    G->>M: token delegado, permiso mínimo
-    M-->>X: enlace de aprobación
-    Note over A,X: El modelo nunca ve el enlace
-    X-->>C: entrega el enlace (hoy por consola, diseño por WhatsApp)
-    C->>B: abre el enlace, inicia sesión y aprueba
-    B->>B: verifica y captura
-    M-->>A: pago realizado, con folio
-    A-->>C: "Listo, folio PAG-4B81D9"
-```
+El enlace de aprobación lo intercepta el código del agente y se lo entrega al cliente. El modelo
+nunca lo ve.
 
 Todo pasa por un único camino: **Agente → Gateway → MCP → Core bancario**. El gateway es la única
 salida del agente, y el core es el único que puede capturar el pago. El cliente aprueba en una página

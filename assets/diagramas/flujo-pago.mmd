@@ -1,0 +1,19 @@
+sequenceDiagram
+    actor C as Cliente
+    participant A as Modelo (LLM)
+    participant G as Gateway y MCP
+    participant B as Banco
+
+    C->>A: "Transfiere 50 soles a Ana"
+    A->>G: preparar_pago
+    G->>B: reserva el pago
+    G-->>A: datos enmascarados
+    A-->>C: "S/ 50 de *** 1234 a *** 0111. ¿Confirmas?"
+    C->>A: "Sí"
+    A->>G: confirmar_pago
+    G-->>C: enlace de aprobación
+    Note over A: El modelo nunca ve el enlace
+    C->>B: inicia sesión y aprueba
+    B->>B: verifica y captura
+    G-->>A: pago realizado
+    A-->>C: "Listo, folio PAG-4B81D9"

@@ -1,0 +1,44 @@
+flowchart TB
+    cliente(["Cliente"])
+    agente["Agente con IA (LLM)<br/>No ve cuentas, tarjetas ni enlaces de pago"]
+    gw["MCP gateway<br/>Única salida del agente"]
+
+    subgraph mcp["Servicios MCP"]
+        mc["Cuentas y pagos"]
+        mt["Tarjetas"]
+        mr["Reclamos"]
+    end
+
+    subgraph banco["Banco"]
+        cc["Core de cuentas"]
+        ct["Core de tarjetas"]
+    end
+
+    subgraph tok["Diseño: en la demo corre dentro de los MCP"]
+        tokenizador["Servicio tokenizador<br/>Oculta los números reales"]
+        redis[("Redis<br/>Referencias por 15 minutos")]
+    end
+
+    kc["Keycloak<br/>Identidad y permisos"]
+    pagina["Página de aprobación del banco"]
+
+    cliente -->|"conversa"| agente
+    agente --> gw
+    gw --> mc
+    gw --> mt
+    gw --> mr
+    mc --> cc
+    mt --> ct
+    mc --> tokenizador
+    mt --> tokenizador
+    tokenizador --> redis
+    cliente -->|"aprueba el pago fuera del chat"| pagina
+    pagina --> cc
+    gw -.->|"un permiso por cada salto"| kc
+    cc -.-> kc
+
+    classDef control fill:#e4e1fb,stroke:#4a3fb5,stroke-width:2px,color:#2d2680
+    classDef neutro fill:#f4f3ef,stroke:#8a8a84,color:#222222
+    class gw,mc,mt,mr,pagina,tokenizador control
+    class cliente,agente,cc,ct,kc,redis neutro
+    style tok stroke-dasharray: 6 4
