@@ -97,6 +97,6 @@ docker compose run --rm agent "quiero reclamar un cargo que no reconozco"
 ## Notas de seguridad
 
 - **SEC-008** (nueva, Media, Aceptada): la descripción libre viaja en claro al contexto del LLM; se
-  trata como dato (VI). Solo entorno de prueba. Ver [`WARNING.MD`](../../WARNING.MD).
+  trata como dato (VI). Solo entorno de prueba. Ver [`WARNING.MD`](../../docs/WARNING.MD).
 - **SEC-002** (nota [013]): el tramo gateway→`mcp-reclamos` no verifica el token de aplicación en
   prueba (apoyo en aislamiento de red).

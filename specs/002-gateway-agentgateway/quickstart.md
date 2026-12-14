@@ -97,7 +97,7 @@ gateway.
 > ⚠️ **SEC-002 (documentada, no bloqueante)**: el tramo gateway→MCP no exige token de aplicación
 > (se apoya en aislamiento de red). Hoy, una carga dentro de `manubank-interna` con un JWT de
 > usuario válido podría invocar el MCP sin credencial de aplicación. Tras remediar (auth mutua
-> gateway→MCP), esa invocación directa debe ser rechazada. Ver [`WARNING.MD`](../../WARNING.MD).
+> gateway→MCP), esa invocación directa debe ser rechazada. Ver [`WARNING.MD`](../../docs/WARNING.MD).
 
 ---
 

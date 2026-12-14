@@ -470,10 +470,10 @@ Agente (LangChain+Claude)  →  MCP Gateway  →  MCP de Cuentas  →  core banc
 Pertenencia ≠ autenticación: tener un JWT válido no implica ser dueño del recurso. Las cuentas
 se filtran por el `sub` del JWT en el core, jamás por un identificador recibido en el mensaje.
 
-## Brechas de seguridad: WARNING.MD es el sistema de registro
+## Brechas de seguridad: `docs/WARNING.MD` es el sistema de registro
 
 Toda advertencia o brecha de seguridad (incluida cualquier suspensión temporal de un principio
-de la constitución) se registra en **`WARNING.MD`** con un ID estable `SEC-NNN`. Los artefactos
+de la constitución) se registra en **`docs/WARNING.MD`** con un ID estable `SEC-NNN`. Los artefactos
 de cada feature (`plan.md`, `research.md`, `quickstart.md`) **referencian por ID**, no duplican
 la ficha. Al tocar algo que afecte una brecha, actualiza su entrada ahí.
 

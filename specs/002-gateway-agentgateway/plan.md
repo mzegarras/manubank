@@ -10,7 +10,7 @@
 > **agentgateway** como la frontera real, con autenticación de borde (credencial de aplicación)
 > y aislamiento de red del MCP.
 >
-> ⚠️ **Brechas registradas en [`WARNING.MD`](../../WARNING.MD)**:
+> ⚠️ **Brechas registradas en [`WARNING.MD`](../../docs/WARNING.MD)**:
 > - **SEC-001** (preexistente, Alta): datos en claro hacia el LLM. **No se toca** en esta feature
 >   (depende de la tokenización futura); el entorno sigue siendo de prueba (`MANUBANK_CORE_FAKE=true`).
 > - **SEC-002** (nueva, Media): el tramo gateway→MCP no lleva token de aplicación; se apoya en
@@ -151,6 +151,6 @@ en `docker-compose.yml`.
 | **SEC-001** — (heredada de 001) Datos en claro hacia el LLM (Principio II / FR-005). | No es objeto de esta feature; se mantiene el alcance previo para no mezclar la frontera de red con la tokenización. | Tokenizar aquí ampliaría el alcance del módulo de gateway; la remediación correcta es el módulo de tokenización dedicado. Brecha ya registrada y acotada a entorno de prueba. |
 
 **Registro de brechas**: fichas completas (severidad, componentes, estado, condición de uso,
-remediación y detección) en la bitácora central [`WARNING.MD`](../../WARNING.MD). Resumen:
+remediación y detección) en la bitácora central [`WARNING.MD`](../../docs/WARNING.MD). Resumen:
 SEC-002 severidad Media, Aceptada (temporal), remediación vía auth mutua gateway→MCP en módulo
 posterior; SEC-001 severidad Alta, Aceptada (temporal), remediación vía tokenización.

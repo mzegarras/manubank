@@ -14,7 +14,7 @@ description: "Task list — Consulta de Tarjetas (MCP de Tarjetas)"
 brechas de seguridad, por lo que las pruebas (incluida la reproducción de SEC-003) son parte
 del entregable.
 
-> ⚠️ **Gap SEC-003 vigente** (ver [`WARNING.MD`](../../WARNING.MD)): esta iteración devuelve
+> ⚠️ **Gap SEC-003 vigente** (ver [`WARNING.MD`](../../docs/WARNING.MD)): esta iteración devuelve
 > datos **en claro** (sin tokenización). Invariantes INV-T1 / INV-MT1 (no PII) suspendidas;
 > INV-MT3 / INV-MT4 diferidas. Los dos flags NO son sensibles. Uso solo en entorno de prueba
 > (`MANUBANK_CORE_FAKE=true`).
@@ -79,7 +79,7 @@ que no aparecen tarjetas de terceros (escenarios E1, E4 de quickstart.md).
 - [X] T007 [P] [US1] Contract test de la tool del agente en `tests/contract/test_agent_tool_consultar_tarjetas.py`: verifica INV-T2 (solo tarjetas del `sub`), INV-T3 (`no_autenticado` sin contexto, no llama al MCP), INV-T4 (`error_origen` sin filtrar detalles), INV-T6 (sin parámetros de escritura) según `contracts/agent-tool.consultar_tarjetas.md`
 - [X] T008 [P] [US1] Contract test del MCP de Tarjetas en `tests/contract/test_mcp_tarjetas_consultar_tarjetas.py`: verifica INV-MT2 (pertenencia por JWT, sin filtro por parámetro de identidad), INV-MT5 (auditoría en todos los caminos sin PII, `operacion=consultar_tarjetas`, `num_items`) e INV-MT7 (solo lectura) según `contracts/mcp-tarjetas.consultar_tarjetas.md`
 - [X] T009 [P] [US1] Integration tests de flujo feliz, pertenencia, sin tarjetas y alcance en `tests/integration/test_consulta_tarjetas.py`: E1 (cliente con tarjetas), E4 (no devuelve tarjetas de terceros), E6 (cliente sin tarjetas → `sin_tarjetas`), E5 (sin autenticación → `no_autenticado`), E7 (fuera de alcance / solo lectura: "activa mis compras por internet" → el agente aclara que no opera), E8 (fallo de origen → `error_origen`) con dobles de core
-- [X] T010 [P] [US1] Test de reproducción de brecha **SEC-003** (E2) en `tests/integration/test_sec003_datos_en_claro.py`: documenta que hoy el número de tarjeta (PAN) aparece en claro en la salida de la tool, y afirma que la auditoría SÍ queda sin PII (`num_items`, sin PAN ni `sub`, FR-013). Incluir un test "objetivo" en `xfail(strict=True)` que marcará XPASS al integrar tokenización, con referencia a [`WARNING.MD`](../../WARNING.MD)
+- [X] T010 [P] [US1] Test de reproducción de brecha **SEC-003** (E2) en `tests/integration/test_sec003_datos_en_claro.py`: documenta que hoy el número de tarjeta (PAN) aparece en claro en la salida de la tool, y afirma que la auditoría SÍ queda sin PII (`num_items`, sin PAN ni `sub`, FR-013). Incluir un test "objetivo" en `xfail(strict=True)` que marcará XPASS al integrar tokenización, con referencia a [`WARNING.MD`](../../docs/WARNING.MD)
 
 ### Implementation for User Story 1
 
@@ -131,7 +131,7 @@ estado de ambos flags.
 
 **Purpose**: Cierre, seguridad y validación transversal.
 
-- [X] T027 [P] Confirmar en [`WARNING.MD`](../../WARNING.MD) que **SEC-003** queda `Aceptada (temporal)` y enlazada al test de detección `tests/integration/test_sec003_datos_en_claro.py` (ficha ya creada en `/speckit-plan`)
+- [X] T027 [P] Confirmar en [`WARNING.MD`](../../docs/WARNING.MD) que **SEC-003** queda `Aceptada (temporal)` y enlazada al test de detección `tests/integration/test_sec003_datos_en_claro.py` (ficha ya creada en `/speckit-plan`)
 - [X] T028 Ejecutar la puerta de seguridad de `quickstart.md`: pertenencia por JWT (INV-T2/INV-MT2), sin consulta sin contexto (INV-T3), auditoría sin PII (INV-MT5), reporte de flags tri-estado (INV-T5/INV-MT6), solo lectura (INV-T6/INV-MT7), y revisión del threat model de `research.md` (TT1/TT5/TT7 como riesgo residual por SEC-003)
 - [X] T029 Ejecutar `pytest -q` (suite completa: 001 + 002 + 003) y la validación de `quickstart.md` (E1–E9); E2 debe reproducir SEC-003 (xfail) y E9 verificar tono (≥90%, requiere Claude en vivo)
   - **Estado**: `pytest -q` → **54 passed, 2 xfailed** (los xfail son los tests "objetivo" de SEC-001 y SEC-003). E1, E3, E4, E5, E6, E8 y E2 (SEC-003) verificados por la suite. Pendiente: E7 (fuera de alcance conversacional) y E9 (tono ≥90%) requieren ejecución con Claude en vivo (`ANTHROPIC_API_KEY`), no automatizable de forma determinista aquí.

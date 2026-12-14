@@ -8,7 +8,7 @@
 > tokenización**; el MCP de Cuentas devuelve los datos **en claro** (incluido el número de
 > cuenta completo), por lo que llegan al contexto de Claude. Esto **incumple el Principio II**
 > de la constitución y el **FR-005** de la spec. Se acepta de forma explícita y temporal.
-> **Registrado como SEC-001 en [`WARNING.MD`](../../WARNING.MD)** (bitácora central de brechas
+> **Registrado como SEC-001 en [`WARNING.MD`](../../docs/WARNING.MD)** (bitácora central de brechas
 > del proyecto). Coherente con el objetivo de **identificar brechas de seguridad**; remediación
 > planificada: módulo de tokenización posterior.
 
@@ -73,7 +73,7 @@ Evaluado contra `.specify/memory/constitution.md` v1.0.0.
 | V. Entrega Modular Incremental y Auditable | Alcance de un módulo / una tool, solo lectura; auditoría estructurada sin PII (FR-010); la brecha abierta queda aceptada de forma explícita. | PASS |
 
 **Resultado**: GATE NO LIMPIO. Hay una violación conocida del Principio II, aceptada de forma
-explícita y registrada como **SEC-001 en [`WARNING.MD`](../../WARNING.MD)** (más resumen en
+explícita y registrada como **SEC-001 en [`WARNING.MD`](../../docs/WARNING.MD)** (más resumen en
 Complexity Tracking). El gate no limpio se anota además como **SEC-GATE-001** en `WARNING.MD`.
 No se procede como si fuera seguro: la brecha es visible, rastreada y con remediación
 comprometida. Consistente con el objetivo del proyecto (identificar brechas) y con el mecanismo
@@ -144,6 +144,6 @@ hueco de la tokenización se reintroducirá al remediar SEC-001.
 | **SEC-001** — Datos en claro hacia el LLM (incumple Principio II / FR-005): el MCP devuelve número de cuenta completo y demás datos sin tokenizar ni enmascarar. | Decisión explícita del usuario para avanzar "de a pocos" sin montar aún el servicio de tokenización; permite validar antes el flujo agente → Gateway → MCP → core y el tono. | La alternativa segura (tokenizar/enmascarar ya) es la correcta y es justamente la remediación planificada; se pospone por decisión de alcance, no porque sea inviable. Mientras tanto la brecha queda registrada, acotada a entorno de prueba y con remediación comprometida. |
 
 **Registro de brecha SEC-001**: La ficha completa (severidad, componentes, estado, condición de
-uso, remediación y detección) vive en la bitácora central [`WARNING.MD`](../../WARNING.MD). Aquí
+uso, remediación y detección) vive en la bitácora central [`WARNING.MD`](../../docs/WARNING.MD). Aquí
 se resume: severidad Alta, estado Aceptada (temporal), uso solo en entorno de prueba, remediación
 vía servicio de tokenización en módulo posterior.

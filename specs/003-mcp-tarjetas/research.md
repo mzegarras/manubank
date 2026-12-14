@@ -104,6 +104,6 @@ el servicio de tokenización en red privada (no usado en esta iteración).
 | TT8 | Fuga de información de control de uso (flags) | Los flags llegan al LLM | Aceptada por diseño: los flags NO son identificadores sensibles; son el dato que el cliente pidió consultar. Sin brecha | II |
 
 Brechas abiertas al cierre de Fase 0: **SEC-003 (Alta)** — número de tarjeta en claro hacia el
-LLM, aceptada y registrada en la bitácora central [`WARNING.MD`](../../WARNING.MD). Amplía el
+LLM, aceptada y registrada en la bitácora central [`WARNING.MD`](../../docs/WARNING.MD). Amplía el
 impacto de TT1, TT5 y TT7. Uso limitado a entorno de prueba hasta remediar. Se revisará en la
 puerta de seguridad previa al cierre.

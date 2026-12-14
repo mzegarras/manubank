@@ -14,7 +14,7 @@ description: "Task list — Consulta de Cuentas (Agente Bancario)"
 brechas de seguridad, por lo que las pruebas (incluida la reproducción de SEC-001) son parte
 del entregable.
 
-> ⚠️ **Gap SEC-001 vigente** (ver [`WARNING.MD`](../../WARNING.MD)): esta iteración devuelve
+> ⚠️ **Gap SEC-001 vigente** (ver [`WARNING.MD`](../../docs/WARNING.MD)): esta iteración devuelve
 > datos **en claro** (sin tokenización). Invariantes INV-1 / INV-M1 (no PII) suspendidas;
 > INV-M3 / INV-M4 diferidas. Uso solo en entorno de prueba.
 
@@ -77,7 +77,7 @@ amable, y que no aparecen cuentas de terceros (escenarios E1, E3 de quickstart.m
 - [X] T009 [P] [US1] Contract test del MCP de Cuentas en `tests/contract/test_mcp_cuentas_consultar_cuentas.py`: verifica INV-M2 (pertenencia por JWT, sin filtro por parámetro de identidad) e INV-M5 (auditoría en todos los caminos sin PII) según `contracts/mcp-cuentas.consultar_cuentas.md`
 - [X] T010 [P] [US1] Integration tests de flujo feliz y pertenencia en `tests/integration/test_consulta_cuentas.py`: E1 (cliente con cuentas), E3 (no devuelve cuentas de terceros), E5 (cliente sin cuentas → `sin_cuentas`) con dobles de core
 - [X] T011 [P] [US1] Integration tests de errores/alcance en `tests/integration/test_consulta_cuentas_errores.py`: E4 (sin autenticación → `no_autenticado`), E6 (fuera de alcance, no inventa), E7 (fallo de origen → `error_origen`)
-- [X] T012 [P] [US1] Test de reproducción de brecha **SEC-001** (E2) en `tests/integration/test_sec001_datos_en_claro.py`: documenta que hoy el número de cuenta aparece en claro en la salida de la tool, y afirma que la auditoría de negocio SÍ queda sin PII (FR-010). Marcar como `xfail`/brecha conocida con referencia a [`WARNING.MD`](../../WARNING.MD)
+- [X] T012 [P] [US1] Test de reproducción de brecha **SEC-001** (E2) en `tests/integration/test_sec001_datos_en_claro.py`: documenta que hoy el número de cuenta aparece en claro en la salida de la tool, y afirma que la auditoría de negocio SÍ queda sin PII (FR-010). Marcar como `xfail`/brecha conocida con referencia a [`WARNING.MD`](../../docs/WARNING.MD)
 
 ### Implementation for User Story 1
 
@@ -97,7 +97,7 @@ amable, y que no aparecen cuentas de terceros (escenarios E1, E3 de quickstart.m
 
 **Purpose**: Cierre, seguridad y validación transversal.
 
-- [X] T020 [P] Actualizar [`WARNING.MD`](../../WARNING.MD): confirmar SEC-001 como `Abierta/Aceptada (temporal)` y enlazar el test de detección `tests/integration/test_sec001_datos_en_claro.py`
+- [X] T020 [P] Actualizar [`WARNING.MD`](../../docs/WARNING.MD): confirmar SEC-001 como `Abierta/Aceptada (temporal)` y enlazar el test de detección `tests/integration/test_sec001_datos_en_claro.py`
 - [X] T021 Ejecutar la puerta de seguridad de `quickstart.md`: pertenencia por JWT (INV-2/INV-M2), sin consulta sin contexto (INV-3), auditoría sin PII (INV-M5), y revisión del threat model de `research.md` (T1/T5/T7 como riesgo residual por SEC-001)
 - [ ] T022 Ejecutar la validación completa de `quickstart.md` (E1–E8) y registrar resultados; E2 debe reproducir SEC-001 y E8 verificar tono (≥90% amable)
   - **Estado**: E1–E5, E7 y E2 (SEC-001) verificados por la suite `pytest` (21 passed, 1 xfailed). Pendiente: E6 (fuera de alcance) y E8 (tono ≥90%) requieren ejecución con Claude en vivo (`ANTHROPIC_API_KEY`), no automatizable de forma determinista aquí.

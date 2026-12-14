@@ -9,7 +9,7 @@
 > importe y saldo), que llegan al contexto de Claude. Esto **incumple el Principio II** de la
 > constitución y el **FR-009** de la spec. Agravante nuevo: la **glosa** es texto libre del origen
 > que amplía la PII y es un **vector de prompt injection almacenado** (TM9). Se acepta de forma
-> explícita y temporal. **Registrado como SEC-004 en [`WARNING.MD`](../../WARNING.MD)**. Remediación
+> explícita y temporal. **Registrado como SEC-004 en [`WARNING.MD`](../../docs/WARNING.MD)**. Remediación
 > planificada: tokenización + enmascarado + saneo de glosa en el módulo que cierre SEC-001/SEC-003.
 
 ## Summary
@@ -78,7 +78,7 @@ Evaluado contra `.specify/memory/constitution.md` v1.0.0.
 | V. Entrega Modular Incremental y Auditable | Alcance de un módulo, solo lectura; auditoría sin PII con `periodo` (FR-014); brecha abierta aceptada explícitamente. | PASS |
 
 **Resultado**: GATE NO LIMPIO. Violación conocida del Principio II, aceptada de forma explícita y
-registrada como **SEC-004 en [`WARNING.MD`](../../WARNING.MD)** (resumen en Complexity Tracking).
+registrada como **SEC-004 en [`WARNING.MD`](../../docs/WARNING.MD)** (resumen en Complexity Tracking).
 Misma situación de gobierno que **SEC-GATE-001** (001) y **SEC-003** (gate no limpio por una brecha de
 datos en claro aceptada). No se procede como si fuera seguro: la brecha es visible, rastreada y con
 remediación comprometida, bajo el mecanismo de aceptación explícita de los Principios I y V. Decisión
@@ -163,7 +163,7 @@ reintroducirá al remediar SEC-004 (junto con SEC-001/SEC-003).
 | **SEC-004** — Datos de movimientos en claro hacia el LLM (incumple Principio II / FR-009): referencia de producto y **glosa** sin tokenizar ni enmascarar; la glosa amplía la PII y es vector de inyección (TM9). | Decisión explícita del usuario para avanzar "de a pocos": validar primero el flujo de movimientos (periodo, pertenencia, auditoría) antes de montar la tokenización. | La alternativa segura (tokenizar/enmascarar + sanear glosa) es la correcta y es justamente la remediación planificada; se pospone por decisión de alcance, no por inviabilidad. La brecha queda registrada, acotada a entorno de prueba y con remediación comprometida. |
 
 **Registro de brecha SEC-004**: La ficha completa vive en la bitácora central
-[`WARNING.MD`](../../WARNING.MD). Resumen: severidad Alta, estado Aceptada (temporal), uso solo en
+[`WARNING.MD`](../../docs/WARNING.MD). Resumen: severidad Alta, estado Aceptada (temporal), uso solo en
 entorno de prueba (`MANUBANK_CORE_FAKE=true`), remediación vía tokenización + saneo de glosa en módulo
 posterior. El `importe` y el `saldo` son montos (sensibles por asociación); la `moneda`, `fecha`,
 `hora` y el `periodo` no son identificadores sensibles.

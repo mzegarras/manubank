@@ -17,7 +17,7 @@ En la feature **002-gateway-agentgateway** el Gateway del Principio IV se materi
 ## Qué NO se publica
 
 - El **servicio de tokenización** NO se registra en el gateway. (En esta iteración, además,
-  no se usa — ver brecha **SEC-001** en [`../WARNING.MD`](../WARNING.MD)).
+  no se usa — ver brecha **SEC-001** en [`../WARNING.MD`](../docs/WARNING.MD)).
 - El **core bancario** NO se expone al agente; solo el MCP de Cuentas lo consulta, por red
   privada, usando el JWT del usuario.
 - Ni el core ni la tokenización son `target` del gateway ni comparten su red de borde

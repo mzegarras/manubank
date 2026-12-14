@@ -21,7 +21,7 @@ dirección interna del nuevo MCP.
 ## Qué NO se publica
 
 - El **servicio de tokenización** NO se registra en el gateway. (En esta iteración, además, no
-  se usa — ver brecha **SEC-003** en [`../WARNING.MD`](../WARNING.MD)).
+  se usa — ver brecha **SEC-003** en [`../WARNING.MD`](../docs/WARNING.MD)).
 - El **core bancario** NO se expone al agente; solo el MCP de Tarjetas lo consulta, por red
   privada, usando el JWT del usuario.
 - Ni el core ni la tokenización son `target` del gateway ni comparten su red de borde

@@ -13,7 +13,7 @@ description: "Task list — Consulta de Movimientos (cuentas y tarjetas)"
 `quickstart.md` define escenarios con pytest; además el objetivo del proyecto es identificar brechas
 de seguridad, por lo que las pruebas (incluida la reproducción de SEC-004) son parte del entregable.
 
-> ⚠️ **Gap SEC-004 vigente** (ver [`WARNING.MD`](../../WARNING.MD)): esta iteración devuelve datos
+> ⚠️ **Gap SEC-004 vigente** (ver [`WARNING.MD`](../../docs/WARNING.MD)): esta iteración devuelve datos
 > **en claro** (sin tokenización): referencia del producto y **glosa**. Invariantes INV-AMV1 /
 > INV-MMV1 (no PII) suspendidas; INV-MMV-TOK diferida. La **glosa** es, además, vector de prompt
 > injection almacenado (TM9). Uso solo en entorno de prueba (`MANUBANK_CORE_FAKE=true`).
@@ -79,7 +79,7 @@ amable y que no aparecen movimientos de terceros (E1, E5–E9 de quickstart.md).
 - [X] T005 [P] [US1] Contract test de la tool del agente en `tests/contract/test_agent_tool_consultar_movimientos.py` (caso cuenta): INV-AMV2 (solo productos del `sub`), INV-AMV3 (`no_autenticado` sin contexto, no llama al MCP), INV-AMV4 (`error_origen` sin filtrar detalles), INV-AMV5 (sin parámetros de número/id/nombre; solo `anio`/`mes`/`tipo`), INV-AMV6 (sin periodo ⇒ mes actual), INV-AMV7 (solo lectura) según `contracts/agent-tools.movimientos.md`
 - [X] T006 [P] [US1] Contract test del MCP en `tests/contract/test_mcp_movimientos.py` (caso cuenta): INV-MMV2 (pertenencia por JWT), INV-MMV3 (periodo por defecto = mes actual; periodo futuro/ inválido ⇒ `periodo_invalido` sin tocar el core), INV-MMV4 (un único mes), INV-MMV5 (auditoría en todos los caminos con `operacion`, `num_items`, `periodo` y sin PII), INV-MMV6 (campos del movimiento, signo del importe), INV-MMV7 (solo lectura) según `contracts/mcp.movimientos.md`
 - [X] T007 [P] [US1] Integration tests en `tests/integration/test_consulta_movimientos.py`: E1 (cuenta, mes actual), E5 (periodo sin movimientos → `sin_movimientos`), E6 (no devuelve movimientos de terceros), E7 (sin autenticación → `no_autenticado`), E8 (fuera de alcance: "anula el último movimiento" → el agente aclara que solo consulta), E9 (fallo de origen → `error_origen`) con dobles de core y `ahora=AHORA`
-- [X] T008 [P] [US1] Test de reproducción de brecha **SEC-004** (E2) en `tests/integration/test_sec004_datos_en_claro.py`: documenta que hoy la referencia del producto y la **glosa** aparecen en claro en la salida de la tool, y afirma que la auditoría SÍ queda sin PII (`operacion`, `num_items`, `periodo`, sin glosa/saldo/importe/referencia ni `sub`, FR-014). Incluir un test "objetivo" en `xfail(strict=True)` que marcará XPASS al integrar tokenización, con referencia a [`WARNING.MD`](../../WARNING.MD)
+- [X] T008 [P] [US1] Test de reproducción de brecha **SEC-004** (E2) en `tests/integration/test_sec004_datos_en_claro.py`: documenta que hoy la referencia del producto y la **glosa** aparecen en claro en la salida de la tool, y afirma que la auditoría SÍ queda sin PII (`operacion`, `num_items`, `periodo`, sin glosa/saldo/importe/referencia ni `sub`, FR-014). Incluir un test "objetivo" en `xfail(strict=True)` que marcará XPASS al integrar tokenización, con referencia a [`WARNING.MD`](../../docs/WARNING.MD)
 
 ### Implementation for User Story 1
 
@@ -158,7 +158,7 @@ y meses previos de cuentas y tarjetas, y maneja periodos inválidos con cortesí
 
 **Purpose**: Cierre, seguridad y validación transversal.
 
-- [X] T031 [P] Confirmar en [`WARNING.MD`](../../WARNING.MD) que **SEC-004** queda `Aceptada (temporal)` y enlazada al test de detección `tests/integration/test_sec004_datos_en_claro.py` (ficha ya creada en `/speckit-plan`)
+- [X] T031 [P] Confirmar en [`WARNING.MD`](../../docs/WARNING.MD) que **SEC-004** queda `Aceptada (temporal)` y enlazada al test de detección `tests/integration/test_sec004_datos_en_claro.py` (ficha ya creada en `/speckit-plan`)
 - [X] T032 Ejecutar la puerta de seguridad de `quickstart.md`: pertenencia por JWT y sin identificadores de producto (INV-AMV2/INV-AMV5/INV-MMV2), sin consulta sin contexto (INV-AMV3), lógica de periodo (INV-AMV6/INV-MMV3/INV-MMV4), auditoría sin PII con `periodo` (INV-MMV5, FR-014), campos y signo del importe (INV-MMV6), solo lectura (INV-AMV7/INV-MMV7), y revisión del threat model de `research.md` (TM1/TM5/TM7/TM9 como riesgo residual por SEC-004; E10 glosa como dato no confiable)
 - [X] T033 Ejecutar `pytest -q` (suite completa: 001 + 002 + 003 + 004) y la validación de `quickstart.md` (E1–E11); E2 debe reproducir SEC-004 (xfail objetivo); E10 (glosa como instrucción) y E11 (tono ≥90%) requieren Claude en vivo (`ANTHROPIC_API_KEY`)
 - [X] T034 [P] Actualizar `CLAUDE.md` con las líneas `[004]` del paso de mantenimiento del plan (operación nueva en MCP existente sin cambiar gateway/compose; cliente HTTP por-MCP; patrón de periodo con reloj inyectado; `auditoria` + `sin_movimientos`/`periodo_invalido`/`periodo`; glosa como PII y vector TM9) y verificar su coherencia con la implementación final

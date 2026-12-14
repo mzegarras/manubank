@@ -132,7 +132,7 @@ Hereda el contexto de 001; aquí se analiza **lo que cambia** al introducir el g
 | TG9 | Caída/indisponibilidad del gateway tomada como "sin cuentas" | El agente interpreta mal un fallo de transporte | El cliente trata el fallo de transporte como `error_origen`; el agente informa sin inventar (FR-008, edge cases) | Mitigada |
 
 **Brechas abiertas/aceptadas**: TG7 → **SEC-002** (nueva, Media); TG8 → **SEC-001** (heredada,
-Alta). Ambas en [`WARNING.MD`](../../WARNING.MD). El resto queda mitigado por el diseño.
+Alta). Ambas en [`WARNING.MD`](../../docs/WARNING.MD). El resto queda mitigado por el diseño.
 
 ## Fuentes (agentgateway)
 

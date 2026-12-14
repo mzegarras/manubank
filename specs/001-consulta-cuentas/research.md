@@ -100,6 +100,6 @@ con el servicio de tokenización en red privada.
 | T7 | Fuga de PII por logs/trazas | Logging de request/response completo | Auditoría de negocio sin PII (D7, FR-010). **Riesgo residual**: los logs del propio LLM/trazas de la tool pueden contener los datos en claro mientras exista SEC-001 | V |
 
 Brechas abiertas al cierre de Fase 0: **SEC-001 (Alta)** — datos en claro hacia el LLM, aceptada
-y registrada en la bitácora central [`WARNING.MD`](../../WARNING.MD). Amplía el impacto de T1, T5
+y registrada en la bitácora central [`WARNING.MD`](../../docs/WARNING.MD). Amplía el impacto de T1, T5
 y T7. Uso limitado a entorno de prueba hasta remediar. Se revisará en la puerta de seguridad
 previa al cierre.

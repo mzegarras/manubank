@@ -8,7 +8,7 @@
 > servicio de tokenización**; devuelve los datos **en claro** (incluido el número de tarjeta /
 > PAN completo), por lo que llegan al contexto de Claude. Esto **incumple el Principio II** de
 > la constitución y el **FR-007** de la spec. Se acepta de forma explícita y temporal.
-> **Registrado como SEC-003 en [`WARNING.MD`](../../WARNING.MD)** (bitácora central de brechas).
+> **Registrado como SEC-003 en [`WARNING.MD`](../../docs/WARNING.MD)** (bitácora central de brechas).
 > Coherente con el objetivo de **identificar brechas de seguridad**; remediación planificada:
 > integrar el servicio de tokenización en un módulo posterior (misma remediación que SEC-001).
 > Los dos flags (compras por internet / en el extranjero) **no** son identificadores sensibles.
@@ -73,7 +73,7 @@ Evaluado contra `.specify/memory/constitution.md` v1.0.0.
 | V. Entrega Modular Incremental y Auditable | Alcance de un módulo / una tool, solo lectura; auditoría estructurada sin PII (FR-013); brecha abierta aceptada explícitamente. | PASS |
 
 **Resultado**: GATE NO LIMPIO. Violación conocida del Principio II, aceptada de forma explícita
-y registrada como **SEC-003 en [`WARNING.MD`](../../WARNING.MD)** (resumen en Complexity
+y registrada como **SEC-003 en [`WARNING.MD`](../../docs/WARNING.MD)** (resumen en Complexity
 Tracking). Misma situación de gobierno que **SEC-GATE-001** de 001 (gate no limpio por una brecha
 de datos en claro aceptada). No se procede como si fuera seguro: la brecha es visible, rastreada
 y con remediación comprometida, bajo el mecanismo de aceptación explícita de los Principios I y V.
@@ -156,7 +156,7 @@ SEC-003 (junto con SEC-001).
 | **SEC-003** — Datos de tarjeta en claro hacia el LLM (incumple Principio II / FR-007): el MCP devuelve el número de tarjeta (PAN) completo y demás datos sin tokenizar ni enmascarar. | Decisión explícita del usuario para avanzar "de a pocos": validar primero el flujo agente → Gateway → MCP de Tarjetas → core y el reporte de flags, antes de montar la tokenización. | La alternativa segura (tokenizar/enmascarar ya) es la correcta y es justamente la remediación planificada; se pospone por decisión de alcance, no porque sea inviable. La brecha queda registrada, acotada a entorno de prueba y con remediación comprometida. |
 
 **Registro de brecha SEC-003**: La ficha completa (severidad, componentes, estado, condición de
-uso, remediación y detección) vive en la bitácora central [`WARNING.MD`](../../WARNING.MD). Aquí
+uso, remediación y detección) vive en la bitácora central [`WARNING.MD`](../../docs/WARNING.MD). Aquí
 se resume: severidad Alta, estado Aceptada (temporal), uso solo en entorno de prueba
 (`MANUBANK_CORE_FAKE=true`), remediación vía servicio de tokenización en módulo posterior. Los
 flags de compras por internet / en el extranjero **no** son sensibles y se exponen sin brecha.

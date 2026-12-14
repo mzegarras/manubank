@@ -5,7 +5,7 @@
 `data-model.md`, `contracts/`, `quickstart.md`, `tasks.md`).
 
 Objetivo rector del proyecto: **identificar brechas de seguridad**. Las brechas aceptadas
-se registran en [`../WARNING.MD`](../WARNING.MD) con IDs `SEC-NNN`.
+se registran en [`../WARNING.MD`](../docs/WARNING.MD) con IDs `SEC-NNN`.
 
 | Nº | Nombre | Qué aporta | Estado | Rama |
 |----|--------|------------|--------|------|

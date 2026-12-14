@@ -152,6 +152,6 @@ core, con el servicio de tokenización en red privada (no usado en esta iteraci�
 
 Brechas abiertas al cierre de Fase 0: **SEC-004 (Alta)** — datos de movimientos (referencia de
 producto, glosa, importe, saldo) en claro hacia el LLM, aceptada y registrada en la bitácora central
-[`WARNING.MD`](../../WARNING.MD). Amplía el impacto de TM1, TM5, TM7 e introduce TM9 (glosa como
+[`WARNING.MD`](../../docs/WARNING.MD). Amplía el impacto de TM1, TM5, TM7 e introduce TM9 (glosa como
 vector de inyección). Uso limitado a entorno de prueba hasta remediar. Se revisará en la puerta de
 seguridad previa al cierre.

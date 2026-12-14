@@ -14,7 +14,7 @@ description: "Task list — Selección de producto y validación de pertenencia 
 pertenencia** (objetivo rector del proyecto), las pruebas del camino adversarial (producto ajeno /
 inexistente, indistinguibilidad, auditoría sin número) son parte indispensable del entregable.
 
-> ⚠️ **Gap SEC-004 vigente** (ver [`WARNING.MD`](../../WARNING.MD)): los movimientos siguen viajando
+> ⚠️ **Gap SEC-004 vigente** (ver [`WARNING.MD`](../../docs/WARNING.MD)): los movimientos siguen viajando
 > **en claro** (sin tokenización). Novedad de `005`: el `numero` del producto entra además como
 > **entrada** del LLM (mismo dato) → nota aditiva a SEC-004, no abre brecha nueva (research.md D6).
 > Uso solo en entorno de prueba (`MANUBANK_CORE_FAKE=true`).
