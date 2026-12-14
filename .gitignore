@@ -52,3 +52,4 @@ CLAUDE.local.md
 # [030] Cert self-signed del borde de pagos (demo): se genera con gen-cert.sh, no se versiona.
 src/pagos_borde/nginx/tls/*.crt
 src/pagos_borde/nginx/tls/*.key
+*.code-workspace
